@@ -40,6 +40,8 @@ export type Focus = {
   goal: string | null
   /** The band's line: time to wrap up, or why prompts are refused; null while the session runs. */
   line: string | null
+  /** The kind thing in the break's banner; null outside a break. */
+  kindness?: string | null
 }
 
 /** What `bod.py tick` and each button print: the view, and what just happened. */

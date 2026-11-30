@@ -1091,6 +1091,42 @@ test('the break counts down in the status line', async ($, on) => {
   expect(await ui.find({ text: /take your break/ })).toBeDefined()
 })
 
+test('the break gets a big banner with something kind, and one line where it does not fit', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.', kindness: 'sip some water' }
+  await $.session.start(SESSION)
+  await clock.advance(1000)
+  // Frame 2 + letters 3 + kindness 1 + time left 1 + line 1 = 8 rows.
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 8 }, surface: 'terminal' })
+
+  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
+  expect(await ui.find({ text: '💛 sip some water' })).toBeDefined()
+  expect(await ui.find({ text: '☕ 9:59 left' })).toBeDefined()
+  expect(await ui.find({ text: /take your break/ })).toBeDefined()
+
+  await clock.advance(60_000)
+
+  expect(await ui.find({ text: '☕ 8:59 left' })).toBeDefined()
+
+  const short = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 7, bodyColumns: 90 }, surface: 'terminal' })
+
+  expect(await short.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
+  expect(await short.find({ text: /take your break/ })).toBeDefined()
+})
+
+test('a nudge on the break takes the banner down to one line', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, { kind: 'move', text: '10 squats', seconds: null })
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.', kindness: 'sip some water' }
+  await $.session.start(SESSION)
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 20 }, surface: 'terminal' })
+
+  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
+  expect(await ui.find({ text: /take your break/ })).toBeDefined()
+  expect(await ui.find({ key: 'go' })).toBeDefined()
+})
+
 test('a prompt that goes through is sent to the focus log; a refused one is not', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)

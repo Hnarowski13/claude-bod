@@ -505,12 +505,16 @@ async function second($: EngineInterface) {
   await saveRooms($)
 
   const nudge = shown?.nudge
+  const isTiming = !!nudge && nudge.started !== null
+
+  // The break's banner counts down too.
+  if (isTiming || shown?.focus?.phase === 'break') {
+    await update($, now, () => at)
+  }
 
   if (!nudge || nudge.started === null) {
     return
   }
-
-  await update($, now, () => at)
 
   const isOver = nudge.seconds !== null && at - nudge.started >= nudge.seconds * 1000
 
@@ -600,6 +604,47 @@ function card({ Box, Button, Text }: Drawing, nudge: Nudge, at: number, press: P
   )
 
   return { tree, rows: tightRows + gap * CARD_GAP_ROWS }
+}
+
+// "BREAK TIME" in big letters, for the break's banner.
+const BREAK_LETTERS = [
+  '█▀▄ █▀▄ █▀▀ ▄▀▄ █ █   ▀█▀ █ █▄ ▄█ █▀▀',
+  '█▀▄ █▀▄ █▀  █▀█ █▀▄    █  █ █ ▀ █ █▀ ',
+  '▀▀  ▀ ▀ ▀▀▀ ▀ ▀ ▀ ▀    ▀  ▀ ▀   ▀ ▀▀▀',
+]
+
+// The break's banner: big letters, the kind thing with the time left, and
+// bod.py's line. Null when it doesn't fit, like the takeover card. Comes with
+// how many rows it takes.
+export function breakBanner({ Box, Text }: Drawing, focus: Focus, at: number, rows: number, columns: number) {
+  if (focus.phase !== 'break' || focus.ends === null || focus.line === null || !focus.kindness) {
+    return null
+  }
+
+  const width = columns - CARD_SIDE_COLUMNS
+  const kindness = `${ICONS.kind} ${focus.kindness}`
+  const left = `☕ ${timeLeft(focus.ends, at)} left`
+  // The frame's top and bottom, the letters, then each line as it wraps.
+  const height = 2 + BREAK_LETTERS.length + [kindness, left, focus.line].reduce((total, text) => total + wrappedRows(text, width), 0)
+
+  if (height > rows || width < (BREAK_LETTERS[0] ?? '').length) {
+    return null
+  }
+
+  const tree = (
+    <Box key="break" flexDirection="column" borderStyle="double" borderColor="success" paddingX={1}>
+      {BREAK_LETTERS.map(letters => (
+        <Text bold color="success">
+          {letters}
+        </Text>
+      ))}
+      <Text bold>{kindness}</Text>
+      <Text>{left}</Text>
+      <Text dimColor>{focus.line}</Text>
+    </Box>
+  )
+
+  return { tree, rows: height }
 }
 
 // How many rows the takeover box may count on. `maxRows` alone can be small
@@ -902,20 +947,28 @@ export const register: Register = on => {
       rows.push(<Text color="warning">🛑 {stop}</Text>)
     }
 
-    if (focus !== null) {
+    // The break gets its banner when there's room and no nudge needs it.
+    const room = bandFit.room(e.props.maxRows, e.viewport?.rows, e.props.bodyColumns) - rows.length
+    const banner = nudge === null && shown.focus ? breakBanner(elements, shown.focus, at, room, e.props.bodyColumns) : null
+    const bannerRows = banner === null ? 0 : rows.length + banner.rows
+
+    if (banner !== null) {
+      rows.push(banner.tree)
+    } else if (focus !== null) {
       rows.push(<Text color="warning">{focus}</Text>)
     }
 
     // A nudge that locks gets the box when the band has the rows for it.
     if (nudge !== null) {
       const press: Press = { go: () => void bod($, 'go'), swap: () => void bod($, 'swap'), done: () => void finish($), snooze: () => void bod($, 'snooze') }
-      const room = bandFit.room(e.props.maxRows, e.viewport?.rows, e.props.bodyColumns) - rows.length
-      const box = locks(nudge) ? card(elements, nudge, at, press, room, e.props.bodyColumns) : null
+      // Less the focus line's row, when it's up.
+      const boxRoom = room - (focus === null ? 0 : 1)
+      const box = locks(nudge) ? card(elements, nudge, at, press, boxRoom, e.props.bodyColumns) : null
 
       bandFit.drew(box === null ? 0 : rows.length + box.rows)
       rows.push(box?.tree ?? line(elements, nudge, at, press))
     } else {
-      bandFit.drew(0)
+      bandFit.drew(bannerRows)
     }
 
     if (rows.length === 0) {

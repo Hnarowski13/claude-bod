@@ -10,6 +10,7 @@ Looks after the person at the keyboard while Claude Code runs. Works in every pr
 - **Merged PRs**: the status line also shows today's merged PRs against a daily cap of 15, as a bar that fills up (`▰▰▰▰▰▰▱▱▱▱ 9/15 PRs`), so you can see how many more you can do. It asks GitHub through `gh` every 5 minutes; a claude-bod PR counts as half. Without `gh` it's simply left out.
 - **Takeover**: an exercise nudge or check-in takes the session over (a box above the prompt, one exercise per line). Prompts are refused until it's done or put off with "not now". Kindness nudges and the music break never block.
 - **Stop for the day**: past 8 hours of Claude time today, a "stop for the day" line stays up in the band and every session refuses prompts until midnight. The hours are a rough count from every project's transcripts; if they can't be counted, nothing is refused.
+- **Break banner**: the break after a focus session puts up a big banner with something kind to do and the time left (one line where it doesn't fit, or while a nudge is up).
 - **Refused prompts**: whenever Bod refuses a prompt, its message repeats the whole prompt so you can copy it.
 - **Claude cap**: at most 5 Claudes open at once (change it with `/bod claudes <n>`). A newer session refuses prompts until an older one closes.
 - **`/work-check`**: hours today, the current stretch, and a verdict (keep going, take a break, or stop).
