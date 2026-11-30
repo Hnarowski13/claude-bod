@@ -17,6 +17,8 @@ const BAND = {
   },
 } as const
 const PROMPT = { text: 'fix the bug', wait: false, origin: { kind: 'composer' } } as const
+// What every refusal ends with: the prompt, to copy.
+const REPEATED = '\n\nYour prompt:\n\nfix the bug'
 const START = 1_000_000
 // `/bod <args>` as she'd type it.
 const BOD = (args: string) =>
@@ -550,7 +552,7 @@ test('past the daily cap, no prompt is sent, with no nudge on show', async ($, o
 
   const { drop } = await $.prompt.submit(PROMPT)
 
-  expect(drop).toBe("🛑 You've been at this about 2h 01m today, past your 2 hour cap.")
+  expect(drop).toBe(`🛑 You've been at this about 2h 01m today, past your 2 hour cap.${REPEATED}`)
 })
 
 test('swap trades the exercise for a different one', async ($, on) => {
@@ -733,13 +735,16 @@ test('where the band is a little short, the box drops its blank rows rather than
   expect(await ui.find({ key: 'go' })).toBeDefined()
 })
 
-test('no prompt is sent while an exercise is on show, and her words are left for Claude Code to put back', async ($, on) => {
+test('no prompt is sent while an exercise is on show, and the refusal repeats it', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, { kind: 'move', text: '10 squats', seconds: null })
   await $.session.start(SESSION)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-  expect((await $.prompt.submit(PROMPT)).drop).toContain('Movement break: 10 squats first!')
+  const { drop } = await $.prompt.submit(PROMPT)
+
+  expect(drop).toContain('Movement break: 10 squats first!')
+  expect(drop?.endsWith(REPEATED)).toBe(true)
   expect(world.refilled).toEqual([])
 
   await ui.press({ key: 'go' })
@@ -749,6 +754,15 @@ test('no prompt is sent while an exercise is on show, and her words are left for
   await ui.press({ key: 'done' })
 
   expect(await $.prompt.submit(PROMPT)).toEqual({ text: 'fix the bug' })
+})
+
+test('a refusal repeats every line of a long prompt', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  fakeBod(on, clock, { kind: 'move', text: '10 squats', seconds: null })
+  await $.session.start(SESSION)
+  const text = Array.from({ length: 60 }, (_, line) => `line ${line}`).join('\n')
+
+  expect((await $.prompt.submit({ ...PROMPT, text })).drop?.endsWith(`\n\n${text}`)).toBe(true)
 })
 
 test('not now lets prompts through again', async ($, on) => {
@@ -782,13 +796,13 @@ test('a broken bod.py never locks her out', async ($, on) => {
   expect(world.isPanelOpen).toBe(false)
 })
 
-test('a session past the Claude cap has its prompt refused, and her words are left for Claude Code to put back', async ($, on) => {
+test('a session past the Claude cap has its prompt refused, and the refusal repeats it', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
   await $.session.start(SESSION)
   world.limit = JSON.stringify({ decision: 'block', reason: 'You have 6 Claudes open — the limit is 4.' })
 
-  expect(await $.prompt.submit(PROMPT)).toEqual({ drop: '🧠 You have 6 Claudes open — the limit is 4.' })
+  expect(await $.prompt.submit(PROMPT)).toEqual({ drop: `🧠 You have 6 Claudes open — the limit is 4.${REPEATED}` })
   expect(world.refilled).toEqual([])
 
   world.limit = ''
@@ -1035,7 +1049,7 @@ test('with no focus session running, prompts are refused but /bod still goes thr
   world.locked = 'No focus session running. Start one on purpose: /bod focus 60 <goal>.'
   await $.session.start(SESSION)
 
-  expect((await $.prompt.submit(PROMPT)).drop).toBe('🛑 No focus session running. Start one on purpose: /bod focus 60 <goal>.')
+  expect((await $.prompt.submit(PROMPT)).drop).toBe(`🛑 No focus session running. Start one on purpose: /bod focus 60 <goal>.${REPEATED}`)
 
   const command = await $.prompt.submit({ ...PROMPT, text: '/bod focus 60 x', command: { name: 'bod', args: 'focus 60 x' } })
 

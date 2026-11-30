@@ -304,6 +304,10 @@ let phase: Phase | null = null
 // its countdown ends instead of on the next 5 second poll.
 let dueAsked: number | null = null
 
+// Refuses a prompt: says why, then repeats the whole prompt (pastes included)
+// so she can copy it, since Claude Code doesn't always put it back in the box.
+const refuse = (reason: string, prompt: string) => ({ drop: `${reason}\n\nYour prompt:\n\n${prompt}` })
+
 // Says where the focus session is, or plays its sound when it can't be said.
 async function announce($: EngineInterface, moment: keyof typeof FOCUS_WORDS) {
   const { voice, text } = FOCUS_WORDS[moment]
@@ -796,10 +800,10 @@ export const register: Register = on => {
 
     const over = await overLimit($)
 
-    // Claude Code puts a dropped prompt back in the box itself; filling it
-    // here as well showed her words twice.
+    // Not put back in the box from here: when Claude Code does that itself,
+    // her words showed twice. The refusal repeats them instead.
     if (over !== null) {
-      return { drop: over }
+      return refuse(over, e.text)
     }
 
     // `/bod` itself is never locked: it's how she starts a focus session.
@@ -821,7 +825,7 @@ export const register: Register = on => {
     // Past today's hard cap on Claude time (nothing goes through until
     // midnight), or no focus session running.
     if (reply.locked) {
-      return { drop: `🛑 ${reply.locked}` }
+      return refuse(`🛑 ${reply.locked}`, e.text)
     }
 
     if (!locks(reply.nudge)) {
@@ -832,9 +836,10 @@ export const register: Register = on => {
 
     const how = reply.nudge.kind === 'move' ? 'Press go and then done' : 'Press done'
 
-    return {
-      drop: `${ICONS[reply.nudge.kind]} ${headline(reply.nudge)} first! ${how}, or "not now" for 5 minutes (click a button, or ctrl+x tab for the keys).`,
-    }
+    return refuse(
+      `${ICONS[reply.nudge.kind]} ${headline(reply.nudge)} first! ${how}, or "not now" for 5 minutes (click a button, or ctrl+x tab for the keys).`,
+      e.text,
+    )
   })
 
   on('ui.render', { component: 'Pane', requestId: CONFIG }, async ($, e, next) => {
