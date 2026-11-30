@@ -139,6 +139,9 @@ WRAP_UP_MINUTES = 5
 # A sound this long before wrap-up ends, so the break doesn't catch her mid-sentence.
 LAST_MINUTE_SECONDS = 60
 FOCUS_BREAK_MINUTES = 10
+# How close to the end of wrap-up a session may claim the spoken countdown of
+# its last 10 seconds: a little early, so "10" is said on time.
+COUNTDOWN_CLAIM_SECONDS = 12
 # A forced break she starts on purpose (/bod out), to go for a walk or some
 # other activity: no prompts for this many minutes, and only an emergency,
 # which she has to put into words, ends it early.
@@ -576,9 +579,25 @@ def focus_sound(state, now):
     if moment in rang:
         return None
     # A later moment covers the earlier ones it skipped past (a laptop asleep), so they never ring late.
-    order = ("wrap-up", "last-minute", "break")
+    order = ("wrap-up", "last-minute", "countdown", "break")
     rang.extend(m for m in order[:order.index(moment) + 1] if m not in rang)
     return moment
+
+
+def claim_countdown(state, now):
+    """Whether the session asking is the one that counts down the end of
+    wrap-up out loud: the first to ask once it's close, and only that one."""
+    # Nor on a forced break, as with the sounds above.
+    if out_ends(state, now):
+        return False
+    phase, ends = focus_phase(state, now)
+    if phase != "wrap-up" or ends - now > timedelta(seconds=COUNTDOWN_CLAIM_SECONDS):
+        return False
+    rang = state["focus"].setdefault("rang", [])
+    if "countdown" in rang:
+        return False
+    rang.append("countdown")
+    return True
 
 
 def focus(args):
@@ -1129,6 +1148,8 @@ def mod(button):
             sound = focus_sound(state, now)
             if sound:
                 said = {"sound": sound}
+        elif button == "countdown":
+            said = {"countdown": claim_countdown(state, now)}
         elif button == "now":
             right_now(state, now)
         elif button == "kindnow":
@@ -1374,7 +1395,7 @@ if __name__ == "__main__":
             hook()
         except Exception:
             pass
-    elif mode in ("tick", "now", "kindnow", "go", "swap", "done", "snooze", "beep") and not (mode == "snooze" and sys.argv[2:]):
+    elif mode in ("tick", "now", "kindnow", "go", "swap", "done", "snooze", "beep", "countdown") and not (mode == "snooze" and sys.argv[2:]):
         mod(mode)
     elif mode in ("level", "every", "kind", "claudes", "snooze", "move", "check", "music"):
         choose(sys.argv[1:])

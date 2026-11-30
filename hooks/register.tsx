@@ -47,6 +47,10 @@ const FOCUS_WORDS = {
   'last-minute': { voice: FOCUS_VOICE, text: 'One minute left to wrap up' },
   break: { voice: 'Daniel', text: 'Time to take your break. Have a nice break, take a deep breath, and give yourself a hug' },
 } as const
+// Samantha counts down this many seconds at the end of wrap-up. Who does it
+// is settled a little before, so the first number is on time.
+const COUNT_FROM = 10
+const COUNT_CLAIM_MS = 12_000
 // What plays instead when the words can't be spoken (the voice isn't installed, say).
 const FOCUS_SOUNDS = {
   'wrap-up': '/System/Library/Sounds/Sosumi.aiff',
@@ -70,7 +74,7 @@ const view = atom({ plugin: 'bod', key: 'view' } as const, null)
 const now = atom({ plugin: 'bod', key: 'now' } as const, 0)
 const form = atom({ plugin: 'bod', key: 'form' } as const, null)
 
-type Command = 'tick' | 'now' | 'kindnow' | 'go' | 'swap' | 'done' | 'snooze' | 'beep'
+type Command = 'tick' | 'now' | 'kindnow' | 'go' | 'swap' | 'done' | 'snooze' | 'beep' | 'countdown'
 type Press = { go: () => void; swap: () => void; done: () => void; snooze: () => void }
 // The elements a nudge is drawn with; every surface's table has them.
 type Drawing = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
@@ -308,6 +312,8 @@ let phase: Phase | null = null
 // The due time this session already polled for, so a nudge shows the second
 // its countdown ends instead of on the next 5 second poll.
 let dueAsked: number | null = null
+// The end of wrap-up this session already asked to count down to.
+let countdownAsked: number | null = null
 
 // Refuses a prompt: says why, then repeats the whole prompt (pastes included)
 // so she can copy it, since Claude Code doesn't always put it back in the box.
@@ -370,6 +376,25 @@ async function announce($: EngineInterface, moment: keyof typeof FOCUS_WORDS) {
   } catch {
     await $.process.run(['afplay', FOCUS_SOUNDS[moment]]).catch(() => undefined)
   }
+}
+
+// Counts down the last seconds of wrap-up out loud, each number set for its
+// own moment. Every session gets here; bod.py lets one of them count.
+async function countDown($: EngineInterface, ends: number) {
+  if (!(await bod($, 'countdown'))?.countdown) {
+    return
+  }
+
+  const at = await $.clock.now()
+
+  for (let left = Math.min(COUNT_FROM, Math.floor((ends - at) / 1000)); left > 0; left -= 1) {
+    const number = String(left)
+
+    $.clock.after(Math.max(0, ends - left * 1000 - at), () => void $.audio.speak(number, { voice: FOCUS_VOICE }).catch(() => undefined))
+  }
+
+  // Straight to the break's words, not up to 5 seconds later.
+  $.clock.after(Math.max(0, ends - at), () => void bod($, 'tick'))
 }
 
 async function bod($: EngineInterface, command: Command): Promise<Reply | null> {
@@ -556,6 +581,14 @@ async function second($: EngineInterface) {
 
   refreshStatus($, shown, at)
   await saveRooms($)
+
+  const focus = shown?.focus
+
+  if (focus?.phase === 'wrap-up' && focus.ends !== null && focus.ends > at && focus.ends - at <= COUNT_CLAIM_MS && countdownAsked !== focus.ends) {
+    countdownAsked = focus.ends
+    // Not awaited: the nudge's timer below carries on.
+    void countDown($, focus.ends)
+  }
 
   const nudge = shown?.nudge
   const isTiming = !!nudge && nudge.started !== null

@@ -43,6 +43,8 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     asked: [] as string[],
     // Why bod.py says a focus session can't start; '' when it can.
     focusRefusal: '',
+    // Whether bod.py lets this session count down the end of wrap-up.
+    isCounter: true,
     // What the next tick says to play for the focus session, as bod.py would; cleared once said.
     focusSound: null as 'wrap-up' | 'last-minute' | 'break' | null,
     hasBeeped: false,
@@ -236,7 +238,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       world.due = null
     }
 
-    const said: { took?: number; beep?: boolean; sound?: 'wrap-up' | 'last-minute' | 'break' } = {}
+    const said: { took?: number; beep?: boolean; countdown?: boolean; sound?: 'wrap-up' | 'last-minute' | 'break' } = {}
     const { nudge } = world
 
     if (command === 'swap' && nudge && nudge.kind === 'move' && nudge.started === null) {
@@ -255,6 +257,8 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     } else if (command === 'beep' && !world.hasBeeped) {
       world.hasBeeped = true
       said.beep = true
+    } else if (command === 'countdown') {
+      said.countdown = world.isCounter
     } else if (command === 'tick' && world.focusSound) {
       said.sound = world.focusSound
       world.focusSound = null
@@ -1156,6 +1160,37 @@ test("when the session's time is up, the band says to wrap up and repeats the go
 
   expect(await ui.find({ text: /You set out to: fix the sorting bug/ })).toBeDefined()
   expect((await $.prompt.submit(PROMPT)).drop).toBeUndefined()
+})
+
+test('Samantha counts down the last 10 seconds of wrap-up, one number a second', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 20_500, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  await $.session.start(SESSION)
+
+  await clock.advance(10_000)
+  expect(world.spoken).toEqual([])
+
+  for (let left = 10; left > 0; left -= 1) {
+    await clock.advance(left === 10 ? 500 : 1000)
+    expect(world.spoken.at(-1)).toBe(`Samantha: ${left}`)
+  }
+
+  await clock.advance(5_000)
+
+  expect(world.spoken).toHaveLength(10)
+  expect(world.commands.filter(command => command === 'countdown')).toHaveLength(1)
+})
+
+test('a session that is not the one counting stays quiet', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.isCounter = false
+  world.focus = { phase: 'wrap-up', ends: START + 20_000, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  await $.session.start(SESSION)
+  await clock.advance(25_000)
+
+  expect(world.spoken).toEqual([])
 })
 
 test('the break counts down in the status line', async ($, on) => {
