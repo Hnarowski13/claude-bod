@@ -40,12 +40,11 @@ import type { Focus, Form, Nudge, Reply, Setting, View } from '../types'
 const POLL_MS = 5000
 const SOUND = '/System/Library/Sounds/Glass.aiff'
 // What's said out loud when a focus session's time is up (wrap up), with one
-// minute of wrap-up left, and when its break starts.
-const VOICE = 'Samantha'
+// minute of wrap-up left, and when its break starts, and the macOS voice that says it.
 const FOCUS_WORDS = {
-  'wrap-up': 'Time to wrap up',
-  'last-minute': 'One minute left',
-  break: 'Break time',
+  'wrap-up': { voice: 'Samantha', text: 'Time to wrap up' },
+  'last-minute': { voice: 'Samantha', text: 'One minute left to wrap up' },
+  break: { voice: 'Daniel', text: 'Time to take your break. Have a nice break, take a deep breath' },
 } as const
 // What plays instead when the words can't be spoken (the voice isn't installed, say).
 const FOCUS_SOUNDS = {
@@ -307,8 +306,10 @@ let dueAsked: number | null = null
 
 // Says where the focus session is, or plays its sound when it can't be said.
 async function announce($: EngineInterface, moment: keyof typeof FOCUS_WORDS) {
+  const { voice, text } = FOCUS_WORDS[moment]
+
   try {
-    await $.audio.speak(FOCUS_WORDS[moment], { voice: VOICE })
+    await $.audio.speak(text, { voice })
   } catch {
     await $.process.run(['afplay', FOCUS_SOUNDS[moment]]).catch(() => undefined)
   }
