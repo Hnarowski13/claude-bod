@@ -317,9 +317,21 @@ let countdownAsked: number | null = null
 
 // Refuses a prompt: says why, then repeats the whole prompt (pastes included)
 // so she can copy it, since Claude Code doesn't always put it back in the box.
-// A refusal is plain text that mods can't color, so the heading's color is emoji.
-const YOUR_PROMPT = '🟡🟡🟡 Your prompt: 🟡🟡🟡'
-const refuse = (reason: string, prompt: string) => ({ drop: `${reason}\n\n\n${YOUR_PROMPT}\n\n${prompt}` })
+// A line break in a refusal shows as "\uFFFD", so the prompt goes on a line of
+// its own in the chat, its line breaks made spaces. That line is added a moment
+// later, to land under the refusal, and a long prompt takes several: the
+// terminal only draws a line's first 2000 characters.
+const YOUR_PROMPT = '🟡🟡🟡 Your prompt:'
+const PROMPT_DELAY_MS = 300
+const PROMPT_LINE = /.{1,1900}/gsu
+
+function refuse($: EngineInterface, reason: string, prompt: string) {
+  const lines = `${YOUR_PROMPT} ${prompt.replace(/\s+/g, ' ').trim()}`.match(PROMPT_LINE) ?? []
+
+  $.clock.after(PROMPT_DELAY_MS, () => lines.forEach(text => $.ui.log(text)))
+
+  return { drop: reason }
+}
 
 // What starting a focus session asks first, and its answers.
 const DESK_QUESTION = 'Are you at your desk?'
@@ -938,7 +950,7 @@ export const register: Register = on => {
     // Not put back in the box from here: when Claude Code does that itself,
     // her words showed twice. The refusal repeats them instead.
     if (over !== null) {
-      return refuse(over, e.text)
+      return refuse($, over, e.text)
     }
 
     // `/bod` itself is never locked: it's how she starts a focus session.
@@ -960,7 +972,7 @@ export const register: Register = on => {
     // Past today's hard cap on Claude time (nothing goes through until
     // midnight), or no focus session running.
     if (reply.locked) {
-      return refuse(`🛑 ${reply.locked}`, e.text)
+      return refuse($, `🛑 ${reply.locked}`, e.text)
     }
 
     if (!locks(reply.nudge)) {
@@ -972,6 +984,7 @@ export const register: Register = on => {
     const how = reply.nudge.kind === 'move' ? 'Press go and then done' : 'Press done'
 
     return refuse(
+      $,
       `${ICONS[reply.nudge.kind]} ${headline(reply.nudge)} first! ${how}, or "not now" for 5 minutes (click a button, or ctrl+x tab for the keys).`,
       e.text,
     )

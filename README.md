@@ -13,7 +13,7 @@ Looks after the person at the keyboard while Claude Code runs. Works in every pr
 - **At your desk?**: `/bod focus` asks if you're at your desk, and the session only starts on a yes. `/bod focus desk <minutes> <goal>` starts it without the question.
 - **Break banner**: the break after a focus session puts up a big banner with something kind to do and the time left (one line where it doesn't fit, or while a nudge is up).
 - **Forced break**: `/bod out 30 go for a walk` refuses every prompt in every Claude until it's over. Work a Claude has already started carries on. Only an emergency ends it early: `/bod out emergency <what happened>`.
-- **Refused prompts**: whenever Bod refuses a prompt, its message repeats the whole prompt so you can copy it.
+- **Refused prompts**: whenever Bod refuses a prompt, the whole prompt goes on its own line under the refusal so you can copy it (its line breaks become spaces).
 - **Claude cap**: at most 5 Claudes open at once (change it with `/bod claudes <n>`). A newer session refuses prompts until an older one closes.
 - **`/work-check`**: hours today, the current stretch, and a verdict (keep going, take a break, or stop).
 
