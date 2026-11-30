@@ -12,6 +12,7 @@ Looks after the person at the keyboard while Claude Code runs. Works in every pr
 - **Stop for the day**: past 8 hours of Claude time today, a "stop for the day" line stays up in the band and every session refuses prompts until midnight. The hours are a rough count from every project's transcripts; if they can't be counted, nothing is refused.
 - **At your desk?**: `/bod focus` asks if you're at your desk, and the session only starts on a yes. `/bod focus desk <minutes> <goal>` starts it without the question.
 - **Break banner**: the break after a focus session puts up a big banner with something kind to do and the time left (one line where it doesn't fit, or while a nudge is up).
+- **Forced break**: `/bod out 30 go for a walk` refuses every prompt in every Claude until it's over. Work a Claude has already started carries on. Only an emergency ends it early: `/bod out emergency <what happened>`.
 - **Refused prompts**: whenever Bod refuses a prompt, its message repeats the whole prompt so you can copy it.
 - **Claude cap**: at most 5 Claudes open at once (change it with `/bod claudes <n>`). A newer session refuses prompts until an older one closes.
 - **`/work-check`**: hours today, the current stretch, and a verdict (keep going, take a break, or stop).
@@ -51,6 +52,7 @@ claude plugin install bod@bod
 - `/bod claudes 1-10`: how many Claudes may be open at once. 5 by default.
 - `/bod snooze 2|5|10|15`: how many minutes "not now" puts a nudge off for. 5 by default.
 - `/bod move off`, `/bod kind off`, `/bod check off`, `/bod music off`: switch exercises, kindness nudges, the workflow check-in or the music break off, each on its own. `on` brings it back. All on by default. While exercises or kindness are off, a line every 60 minutes of work says so (🔕), so they don't get forgotten.
+- `/bod out 10|15|20|30|45|60|90|120 <activity>`: a forced break from Claude for that many minutes.
 - `/bod config`: every setting above in one form, each set to what it is now; change what you like and Save.
 - `/bod now`: an exercise right away, without waiting for the timer. The kindness timer carries on as they were.
 - `/bod kind now`: a kindness nudge right away, the same way.

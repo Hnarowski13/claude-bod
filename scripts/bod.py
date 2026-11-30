@@ -64,6 +64,11 @@ Entry points:
                   Says why `focus` wouldn't start a session, or nothing when
                   it would. The mod runs it before asking if she's at her
                   desk. Changes nothing.
+  bod.py out 10 | 15 | 20 | 30 | 45 | 60 | 90 | 120 <what she's off to do>
+                  Starts a forced break: every prompt is refused, in every
+                  session, until its minutes are up.
+  bod.py out emergency <what happened>
+                  The only way to end one early.
   bod.py note     Run by the mod on every prompt that goes through, the
                   prompt on stdin: adds it to the focus session's log.
   bod.py recall <what she remembers>
@@ -134,6 +139,11 @@ WRAP_UP_MINUTES = 5
 # A sound this long before wrap-up ends, so the break doesn't catch her mid-sentence.
 LAST_MINUTE_SECONDS = 60
 FOCUS_BREAK_MINUTES = 10
+# A forced break she starts on purpose (/bod out), to go for a walk or some
+# other activity: no prompts for this many minutes, and only an emergency,
+# which she has to put into words, ends it early.
+OUT_CHOICES = (10, 15, 20, 30, 45, 60, 90, 120)
+
 # Each focus session keeps a log of the prompts she sends during it. A long
 # prompt (a paste) is cut to its first LOG_PROMPT_CHARS characters, and a
 # session keeps at most LOG_MAX_PROMPTS of them.
@@ -299,6 +309,8 @@ def load_state():
         state["merged"] = raw.get("merged") or None
         # {"started", "minutes", "goal"}: the last focus session she started.
         state["focus"] = raw.get("focus") or None
+        # {"ends", "activity"}: the last forced break she started.
+        state["out"] = raw.get("out") or None
         return state
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -318,6 +330,8 @@ def fresh_state(now, state=None):
     fresh["merged"] = state["merged"] if state else None
     # A focus session runs on the clock, not on prompts: a break doesn't end it.
     fresh["focus"] = state["focus"] if state else None
+    # So does a forced break, which is all about being away.
+    fresh["out"] = state.get("out") if state else None
     return fresh
 
 
@@ -337,6 +351,7 @@ def save_state(state):
     raw["worked"] = state["worked"]
     raw["merged"] = state.get("merged")
     raw["focus"] = state.get("focus")
+    raw["out"] = state.get("out")
     tmp = STATE_PATH + ".tmp"
     with open(tmp, "w") as fh:
         json.dump(raw, fh)
@@ -456,9 +471,68 @@ def focus_lock_text(phase, ends):
     return None
 
 
+OUT_HOW = (
+    "/bod out <minutes> <what you're off to do>, e.g. /bod out 30 go for a walk "
+    f"(minutes: {', '.join(map(str, OUT_CHOICES))})"
+)
+
+
+def out_ends(state, now):
+    """When the forced break she's on ends, or None when she isn't on one.
+    One that can't be read is no break: it must never lock her out."""
+    try:
+        ends = datetime.fromisoformat(state["out"]["ends"])
+        return ends if state["out"]["activity"] and now < ends <= now + timedelta(minutes=OUT_CHOICES[-1]) else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def out_text(state, ends):
+    """Why prompts are refused during a forced break."""
+    return (f"You're on a forced break until {time_of_day(ends)}: {state['out']['activity']}. "
+            "Only for an emergency: /bod out emergency <what happened>")
+
+
+def go_out(state, now, args):
+    """`/bod out <minutes> <activity>` starts a forced break, and `/bod out
+    emergency <what happened>` ends it. Returns what to tell her."""
+    ends = out_ends(state, now)
+    if args and args[0] == "emergency":
+        if not ends:
+            return "You're not on a forced break."
+        if not " ".join(args[1:]).strip():
+            return "Say what the emergency is: /bod out emergency <what happened>. If it isn't one, it can wait."
+        state["out"] = None
+        return "Forced break over. Take care of what you need to. 💛"
+    if ends:
+        return out_text(state, ends)
+    if not args or not args[0].isdigit():
+        return f"How long, and what are you off to do? {OUT_HOW}."
+    minutes = int(args[0])
+    if minutes not in OUT_CHOICES:
+        return f"Pick one of: {', '.join(map(str, OUT_CHOICES))} minutes."
+    activity = " ".join(args[1:]).strip()
+    if not activity:
+        return f"What are you off to do? Say it after the minutes: {OUT_HOW}."
+    ends = now + timedelta(minutes=minutes)
+    state["out"] = {"ends": ends.isoformat(), "activity": activity}
+    return f"🚶 Forced break started: {minutes} minutes to {activity}. No prompts in any Claude until {time_of_day(ends)}. Enjoy!"
+
+
+def out(args):
+    now = datetime.now().astimezone()
+    with locked():
+        state = load_state() or fresh_state(now)
+        said = go_out(state, now, args)
+        save_state(state)
+    print(said)
+
+
 def start_focus(state, now, args):
     """`/bod focus [minutes] <goal>`: starts a focus session when none is
     running and the break after the last one is over. Returns what to tell her."""
+    if out_ends(state, now):
+        return out_text(state, out_ends(state, now))
     phase, ends = focus_phase(state, now)
     if phase == "working":
         return f"A focus session is already running, {fmt(ends - now)} left: {state['focus']['goal']}."
@@ -489,6 +563,9 @@ def focus_sound(state, now):
     LAST_MINUTE_SECONDS of it left, and "break" when the break starts. Each
     tick runs under the state lock, so only the first session to see the
     change rings."""
+    # Nothing to call her back for on a forced break.
+    if out_ends(state, now):
+        return None
     phase, ends = focus_phase(state, now)
     if phase not in ("wrap-up", "break"):
         return None
@@ -948,8 +1025,10 @@ def view(state, now, settings=None, worked=None, merged=None):
     "skips" is how many times she's said "not now" today;
     "merged" is today's merged PRs against the daily cap, when they were counted;
     "focus" is where the focus session stands (its phase, when that ends, its goal);
-    "locked" is why prompts are refused: today's hours are past the hard cap,
-    or no focus session is running. None while they may go through."""
+    "locked" is why prompts are refused: she's on a forced break, today's hours
+    are past the hard cap, or no focus session is running. None while they may
+    go through. A forced break stands in for the focus session, and no nudge
+    shows during one."""
 
     def ms(when):
         return int(when.timestamp() * 1000)
@@ -957,10 +1036,12 @@ def view(state, now, settings=None, worked=None, merged=None):
     phase, phase_ends = focus_phase(state, now)
     goal = state["focus"]["goal"] if phase != "none" else None
     cap_lock = lock_text(worked) if worked is not None and over_cap(worked) else None
+    out_until = out_ends(state, now)
+    out_lock = out_text(state, out_until) if out_until else None
     paused = away(state, now)
-    due_at = None if paused else upcoming(state, now, settings)
+    due_at = None if paused or out_until else upcoming(state, now, settings)
     nudge = state["pending"]
-    if nudge and nudge["snoozed_until"] and now < nudge["snoozed_until"]:
+    if nudge and (out_until or (nudge["snoozed_until"] and now < nudge["snoozed_until"])):
         nudge = None
     if nudge:
         nudge = {
@@ -979,11 +1060,13 @@ def view(state, now, settings=None, worked=None, merged=None):
         "worked": int(worked.total_seconds()) if worked is not None else None,
         "skips": skips_today(state, now),
         "merged": {"count": merged, "cap": DAILY_PR_CAP} if merged is not None else None,
-        "focus": {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
+        "focus": {"phase": "out", "ends": ms(out_until), "goal": state["out"]["activity"], "minutes": None,
+                  "kindness": None, "line": f"🚶 {out_lock}"} if out_until else
+                 {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
                   "minutes": state["focus"]["minutes"] if phase != "none" else None,
                   "kindness": break_kindness(state, phase),
                   "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
-        "locked": cap_lock or focus_lock_text(phase, phase_ends),
+        "locked": out_lock or cap_lock or focus_lock_text(phase, phase_ends),
     }
 
 
@@ -1127,6 +1210,7 @@ def info(settings):
         f"- Daily cap: {DAILY_CAP_HOURS} hours, then prompts are refused until midnight",
         (f"- Focus sessions: prompts only go through during one, then {WRAP_UP_MINUTES} minutes to wrap up "
          f"and a {FOCUS_BREAK_MINUTES} minute break · {FOCUS_HOW}"),
+        f"- Forced break: no prompts in any Claude until it's over, unless there's an emergency · {OUT_HOW}",
         "- Focus log: every prompt in a session is kept · /bod log for today's · /bod recall <in your own words> to test your memory first",
         f"- Take a break after {STRETCH_LIMIT_MINUTES} minutes without one (/work-check)",
     ])
@@ -1296,6 +1380,8 @@ if __name__ == "__main__":
         choose(sys.argv[1:])
     elif mode == "focus":
         focus(sys.argv[2:])
+    elif mode == "out":
+        out(sys.argv[2:])
     elif mode == "focus-check":
         focus_check(sys.argv[2:])
     elif mode in ("note", "recall", "log"):

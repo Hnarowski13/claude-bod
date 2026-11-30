@@ -186,6 +186,10 @@ export const focusPart = (focus: Focus | null | undefined, at: number) => {
     return `🎯 ${left} left: ${shortGoal(focus.goal ?? '')}`
   }
 
+  if (focus.phase === 'out') {
+    return `🚶 ${left} left: ${shortGoal(focus.goal ?? '')}`
+  }
+
   if (focus.phase === 'wrap-up') {
     return `⏰ wrap up: ${left} left`
   }
@@ -822,8 +826,8 @@ export const register: Register = on => {
 
     await $.command.register({
       name: 'bod',
-      description: 'Start a focus session (focus <minutes> <goal>), look back on it (recall <what you remember>, log), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
-      argumentHint: '[focus 5|10|15|20|25|30|45|60|75|90 <goal>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
+      description: 'Start a focus session (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
+      argumentHint: '[focus 5|10|15|20|25|30|45|60|75|90 <goal>] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
     })
 
     $.clock.every(POLL_MS, () => void bod($, 'tick'))
@@ -858,6 +862,16 @@ export const register: Register = on => {
     // log, after saying what it worked on from memory or straight away.
     if (setting === 'recall' || setting === 'log') {
       return { text: await settings($, args) }
+    }
+
+    // `/bod out 30 go for a walk`: bod.py starts the forced break (or ends it,
+    // for an emergency), and a tick shows it straight away.
+    if (setting === 'out') {
+      const said = await settings($, args)
+
+      await bod($, 'tick')
+
+      return { text: said }
     }
 
     if (setting === 'focus') {
