@@ -432,6 +432,15 @@ def focus_line(phase, ends, goal, recalled=False):
     return f"🎯 {lock}" if lock else None
 
 
+def break_kindness(state, phase):
+    """The kind thing in the break's banner: one of COMPASSION, the same in
+    every session for the whole break. None outside a break."""
+    if phase != "break":
+        return None
+    started = datetime.fromisoformat(state["focus"]["started"])
+    return COMPASSION[int(started.timestamp()) % len(COMPASSION)]
+
+
 def focus_lock_text(phase, ends):
     """Why a prompt is refused for want of a focus session, or None when it may go through."""
     if phase == "none":
@@ -954,6 +963,7 @@ def view(state, now, settings=None, worked=None, merged=None):
         "skips": skips_today(state, now),
         "merged": {"count": merged, "cap": DAILY_PR_CAP} if merged is not None else None,
         "focus": {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
+                  "kindness": break_kindness(state, phase),
                   "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
         "locked": cap_lock or focus_lock_text(phase, phase_ends),
     }

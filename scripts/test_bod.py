@@ -949,6 +949,13 @@ class Focus(unittest.TestCase):
         self.assertEqual(shown["focus"]["phase"], "break")
         self.assertIn("10:10 am", shown["locked"])
 
+    def test_the_break_has_one_kind_thing_and_keeps_it(self):
+        state = focusing(working(), started=NOW - minutes(65))
+        kindness = bod.view(state, NOW)["focus"]["kindness"]
+        self.assertIn(kindness, bod.COMPASSION)
+        self.assertEqual(bod.view(state, NOW + minutes(9))["focus"]["kindness"], kindness)
+        self.assertIsNone(bod.view(state, NOW - minutes(1))["focus"]["kindness"])
+
     def test_after_the_break_a_new_session_is_needed(self):
         shown = bod.view(focusing(working(), started=NOW - minutes(75)), NOW)
         self.assertEqual(shown["focus"]["phase"], "none")
