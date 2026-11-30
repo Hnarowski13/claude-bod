@@ -192,6 +192,8 @@ GENTLE = [
     ("a {} second chest opener, hands clasped behind you", 15, True),
     ("{} shoulder blade squeezes", 5, False),
     ("a {} second forward fold, arms hanging", 15, True),
+    # Nothing to count: no {}, so its number is never shown.
+    ("do whatever feels natural", 1, False),
 ]
 # The chair level's: chair yoga, all of it done without getting up.
 CHAIR = [

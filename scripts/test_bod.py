@@ -468,6 +468,12 @@ class Levels(unittest.TestCase):
             self.assertTrue(any(what.split("{}")[-1].strip() in text for what, _, _ in bod.GENTLE))
             self.assertNotIn("neck rolls", text)
 
+    def test_gentle_can_say_do_whatever_feels_natural_with_nothing_to_count(self):
+        natural = [e for e in bod.GENTLE if e[0] == "do whatever feels natural"]
+        self.assertEqual(bod.exercise("gentle", natural), ("do whatever feels natural", None, 1))
+        for _ in range(50):
+            self.assertNotEqual(bod.swapped("do whatever feels natural", "gentle")[0], "do whatever feels natural")
+
     def test_every_ten_waits_ten_minutes(self):
         settings = {"level": "easy", "every": 10, "kind": 15}
         state = working(move=6)
