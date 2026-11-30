@@ -440,7 +440,11 @@ test('a focus session says when to wrap up, when one minute of it is left, and w
   world.focusSound = 'break'
   await clock.advance(10_000)
 
-  expect(world.spoken).toEqual(['Samantha: Time to wrap up', 'Samantha: One minute left', 'Samantha: Break time'])
+  expect(world.spoken).toEqual([
+    'Samantha: Time to wrap up',
+    'Samantha: One minute left to wrap up',
+    'Daniel: Time to take your break. Have a nice break, take a deep breath',
+  ])
   expect(world.played).toEqual([])
 })
 
