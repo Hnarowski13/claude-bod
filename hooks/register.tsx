@@ -41,9 +41,10 @@ const POLL_MS = 5000
 const SOUND = '/System/Library/Sounds/Glass.aiff'
 // What's said out loud when a focus session's time is up (wrap up), with one
 // minute of wrap-up left, and when its break starts, and the macOS voice that says it.
+const FOCUS_VOICE = 'Samantha'
 const FOCUS_WORDS = {
-  'wrap-up': { voice: 'Samantha', text: 'Time to wrap up' },
-  'last-minute': { voice: 'Samantha', text: 'One minute left to wrap up' },
+  'wrap-up': { voice: FOCUS_VOICE, text: 'Time to wrap up' },
+  'last-minute': { voice: FOCUS_VOICE, text: 'One minute left to wrap up' },
   break: { voice: 'Daniel', text: 'Time to take your break. Have a nice break, take a deep breath, and give yourself a hug' },
 } as const
 // What plays instead when the words can't be spoken (the voice isn't installed, say).
@@ -324,13 +325,13 @@ async function startFocus($: EngineInterface, args: string[]): Promise<string> {
   const saidDesk = args[0] === 'desk' && /^\d+$/.test(args[1] ?? '')
   const rest = saidDesk ? args.slice(1) : args
 
+  const refusal = await settings($, ['focus-check', ...rest])
+
+  if (refusal !== '') {
+    return refusal
+  }
+
   if (!saidDesk) {
-    const refusal = await settings($, ['focus-check', ...rest])
-
-    if (refusal !== '') {
-      return refusal
-    }
-
     const answer = await $.ui.ask(DESK_QUESTION, { options: [AT_DESK, NOT_YET], header: 'Focus' }).catch(() => null)
 
     if (answer === null) {
@@ -345,7 +346,13 @@ async function startFocus($: EngineInterface, args: string[]): Promise<string> {
   const said = await settings($, ['focus', ...rest])
 
   // Puts it in the status line straight away.
-  await bod($, 'tick')
+  const focus = (await bod($, 'tick'))?.focus
+
+  // Not awaited: the session doesn't wait for the words. They're in the chat
+  // too, so nothing plays instead when they can't be said.
+  if (focus?.phase === 'working' && focus.minutes) {
+    void $.audio.speak(`Starting focus sesh, ${focus.minutes} minutes. ${focus.goal ?? ''}`, { voice: FOCUS_VOICE }).catch(() => undefined)
+  }
 
   return said
 }

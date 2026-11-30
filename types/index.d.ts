@@ -38,6 +38,8 @@ export type Focus = {
   ends: number | null
   /** What she said she wants to get done; null when no session is running. */
   goal: string | null
+  /** How many minutes the session was started for; null when no session is running. */
+  minutes?: number | null
   /** The band's line: time to wrap up, or why prompts are refused; null while the session runs. */
   line: string | null
   /** The kind thing in the break's banner; null outside a break. */
