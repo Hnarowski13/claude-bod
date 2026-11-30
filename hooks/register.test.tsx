@@ -33,6 +33,9 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     sounds: 0,
     // Every sound file afplay was asked to play, in order.
     played: [] as string[],
+    // Everything said out loud, with its voice, in order; and whether saying it fails.
+    spoken: [] as string[],
+    isMute: false,
     // What the next tick says to play for the focus session, as bod.py would; cleared once said.
     focusSound: null as 'wrap-up' | 'last-minute' | 'break' | null,
     hasBeeped: false,
@@ -115,6 +118,15 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     world.toasts.push(e.text)
 
     return { value: undefined }
+  })
+  on('audio.speak', (_$, e) => {
+    if (world.isMute) {
+      throw new Error('the voice is not installed')
+    }
+
+    world.spoken.push(`${e.voice}: ${e.text}`)
+
+    return { value: { via: 'system' } }
   })
   on('process.run', (_$, e) => {
     const [program, script, command] = e.argv
@@ -416,9 +428,26 @@ test('a timed hold counts down and rings once at zero', async ($, on) => {
   expect(world.commands.filter(command => command === 'beep')).toHaveLength(1)
 })
 
-test('a focus session rings at wrap-up, with one minute of it left, and when the break starts, each its own sound', async ($, on) => {
+test('a focus session says when to wrap up, when one minute of it is left, and when the break starts', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  world.focusSound = 'wrap-up'
+  await clock.advance(10_000)
+  world.focusSound = 'last-minute'
+  await clock.advance(10_000)
+  world.focusSound = 'break'
+  await clock.advance(10_000)
+
+  expect(world.spoken).toEqual(['Samantha: Time to wrap up', 'Samantha: One minute left', 'Samantha: Break time'])
+  expect(world.played).toEqual([])
+})
+
+test('a focus session plays a sound for each when the words cannot be spoken', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.isMute = true
   await $.session.start(SESSION)
 
   world.focusSound = 'wrap-up'

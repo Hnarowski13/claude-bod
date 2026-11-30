@@ -49,7 +49,7 @@ export type Reply = View & {
   took?: number
   /** After beep: this session is the one that plays the sound. */
   beep?: boolean
-  /** After tick: a focus session just reached wrap-up, its last minute or its break, and this session plays that sound. */
+  /** After tick: a focus session just reached wrap-up, its last minute or its break, and this session says so out loud. */
   sound?: 'wrap-up' | 'last-minute' | 'break'
 }
 

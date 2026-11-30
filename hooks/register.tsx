@@ -39,8 +39,15 @@ import type { Focus, Form, Nudge, Reply, Setting, View } from '../types'
 
 const POLL_MS = 5000
 const SOUND = '/System/Library/Sounds/Glass.aiff'
-// What plays when a focus session's time is up (wrap up), with one minute of
-// wrap-up left, and when its break starts.
+// What's said out loud when a focus session's time is up (wrap up), with one
+// minute of wrap-up left, and when its break starts.
+const VOICE = 'Samantha'
+const FOCUS_WORDS = {
+  'wrap-up': 'Time to wrap up',
+  'last-minute': 'One minute left',
+  break: 'Break time',
+} as const
+// What plays instead when the words can't be spoken (the voice isn't installed, say).
 const FOCUS_SOUNDS = {
   'wrap-up': '/System/Library/Sounds/Sosumi.aiff',
   'last-minute': '/System/Library/Sounds/Ping.aiff',
@@ -298,6 +305,15 @@ let phase: Phase | null = null
 // its countdown ends instead of on the next 5 second poll.
 let dueAsked: number | null = null
 
+// Says where the focus session is, or plays its sound when it can't be said.
+async function announce($: EngineInterface, moment: keyof typeof FOCUS_WORDS) {
+  try {
+    await $.audio.speak(FOCUS_WORDS[moment], { voice: VOICE })
+  } catch {
+    await $.process.run(['afplay', FOCUS_SOUNDS[moment]]).catch(() => undefined)
+  }
+}
+
 async function bod($: EngineInterface, command: Command): Promise<Reply | null> {
   if (script === null) {
     return null
@@ -316,8 +332,8 @@ async function bod($: EngineInterface, command: Command): Promise<Reply | null> 
 
     // A focus session just hit wrap-up or its break, and bod.py picked this session to ring.
     if (rest.sound) {
-      // Not awaited: a prompt shouldn't wait for the sound to finish.
-      void $.process.run(['afplay', FOCUS_SOUNDS[rest.sound]]).catch(() => undefined)
+      // Not awaited: a prompt shouldn't wait for the words to finish.
+      void announce($, rest.sound)
     }
 
     return { nudge, stop, next, paused, worked, skips, merged, focus, ...rest }
