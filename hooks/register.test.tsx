@@ -17,6 +17,8 @@ const BAND = {
   },
 } as const
 const PROMPT = { text: 'fix the bug', wait: false, origin: { kind: 'composer' } } as const
+// What every refusal ends with: the prompt, to copy.
+const REPEATED = ' 🟡🟡🟡 Your prompt: fix the bug'
 const START = 1_000_000
 // `/bod <args>` as she'd type it.
 const BOD = (args: string) =>
@@ -30,8 +32,6 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     nudge: first === null ? null : ({ ...first, started: null } as Nudge),
     commands: [] as string[],
     toasts: [] as string[],
-    // Everything put on the clipboard.
-    copied: [] as string[],
     sounds: 0,
     // Every sound file afplay was asked to play, in order.
     played: [] as string[],
@@ -122,11 +122,6 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     world.logs.push(e.text)
 
     return { value: undefined }
-  })
-  on('ui.copy', (_$, e) => {
-    world.copied.push(e.text)
-
-    return { value: { isCopied: true } }
   })
   on('ui.toast', (_$, e) => {
     world.toasts.push(e.text)
@@ -593,7 +588,7 @@ test('past the daily cap, no prompt is sent, with no nudge on show', async ($, o
 
   const { drop } = await $.prompt.submit(PROMPT)
 
-  expect(drop).toBe(`🛑 You've been at this about 2h 01m today, past your 2 hour cap.`)
+  expect(drop).toBe(`🛑 You've been at this about 2h 01m today, past your 2 hour cap.${REPEATED}`)
 })
 
 test('swap trades the exercise for a different one', async ($, on) => {
@@ -776,7 +771,7 @@ test('where the band is a little short, the box drops its blank rows rather than
   expect(await ui.find({ key: 'go' })).toBeDefined()
 })
 
-test('no prompt is sent while an exercise is on show, and it stays up to copy', async ($, on) => {
+test('no prompt is sent while an exercise is on show, and the refusal repeats it', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, { kind: 'move', text: '10 squats', seconds: null })
   await $.session.start(SESSION)
@@ -785,8 +780,7 @@ test('no prompt is sent while an exercise is on show, and it stays up to copy', 
   const { drop } = await $.prompt.submit(PROMPT)
 
   expect(drop).toContain('Movement break: 10 squats first!')
-  expect(drop).not.toContain('\n')
-  expect(await ui.find({ text: 'Your prompt:' })).toBeDefined()
+  expect(drop?.endsWith(REPEATED)).toBe(true)
   expect(world.refilled).toEqual([])
 
   await ui.press({ key: 'go' })
@@ -798,60 +792,13 @@ test('no prompt is sent while an exercise is on show, and it stays up to copy', 
   expect(await $.prompt.submit(PROMPT)).toEqual({ text: 'fix the bug' })
 })
 
-test('a refused prompt stays in its own box, copy takes every line, and it goes once a prompt gets through', async ($, on) => {
+test('a refusal repeats all of a long prompt, on one line', async ($, on) => {
   const clock = mock.clock(on, { now: START })
-  const world = fakeBod(on, clock, null)
-  world.locked = 'No focus session running.'
+  fakeBod(on, clock, { kind: 'move', text: '10 squats', seconds: null })
   await $.session.start(SESSION)
   const text = Array.from({ length: 60 }, (_, line) => `line ${line}`).join('\n')
 
-  expect(await $.prompt.submit({ ...PROMPT, text })).toEqual({ drop: '🛑 No focus session running.' })
-
-  // Frame 2 + heading 1 + four lines + how many more 1 = 8 rows.
-  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 8 }, surface: 'terminal' })
-
-  expect(await ui.find({ type: 'Text', text: 'Your prompt:' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'line 3' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'line 4' })).toBeUndefined()
-  expect(await ui.find({ text: /\+ 56 more lines/ })).toBeDefined()
-
-  await ui.press({ key: 'copy-prompt' })
-
-  expect(world.copied).toEqual([text])
-  expect(world.toasts).toContain('Copied your prompt')
-
-  // /bod doesn't take it down; a prompt that goes through does.
-  world.locked = null
-  await $.prompt.submit({ ...PROMPT, text: '/bod info', command: { name: 'bod', args: 'info' } })
-  expect(await ui.find({ key: 'copy-prompt' })).toBeDefined()
-  await $.prompt.submit(PROMPT)
-  expect(await ui.find({ key: 'copy-prompt' })).toBeUndefined()
-})
-
-test('a refused prompt is one line where its box does not fit, and close takes it down', async ($, on) => {
-  const clock = mock.clock(on, { now: START })
-  const world = fakeBod(on, clock, null)
-  world.locked = 'No focus session running.'
-  await $.session.start(SESSION)
-  await $.prompt.submit({ ...PROMPT, text: 'fix\nthe bug' })
-  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 3 }, surface: 'terminal' })
-
-  expect(await ui.find({ type: 'Text', text: 'fix the bug' })).toBeDefined()
-
-  await ui.press({ key: 'close-prompt' })
-
-  expect(await ui.find({ key: 'copy-prompt' })).toBeUndefined()
-})
-
-test('a prompt refused from another app is in the refusal itself, on one line', async ($, on) => {
-  const clock = mock.clock(on, { now: START })
-  const world = fakeBod(on, clock, null)
-  world.locked = 'No focus session running.'
-  await $.session.start(SESSION)
-
-  expect(await $.prompt.submit({ text: 'fix\n\nthe bug', wait: false, origin: { kind: 'bridge' } })).toEqual({
-    drop: '🛑 No focus session running. 🟡 Your prompt: fix the bug',
-  })
+  expect((await $.prompt.submit({ ...PROMPT, text })).drop?.endsWith(` Your prompt: ${text.replaceAll('\n', ' ')}`)).toBe(true)
 })
 
 test('not now lets prompts through again', async ($, on) => {
@@ -885,13 +832,13 @@ test('a broken bod.py never locks her out', async ($, on) => {
   expect(world.isPanelOpen).toBe(false)
 })
 
-test('a session past the Claude cap has its prompt refused', async ($, on) => {
+test('a session past the Claude cap has its prompt refused, and the refusal repeats it', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
   await $.session.start(SESSION)
   world.limit = JSON.stringify({ decision: 'block', reason: 'You have 6 Claudes open — the limit is 4.' })
 
-  expect(await $.prompt.submit(PROMPT)).toEqual({ drop: `🧠 You have 6 Claudes open — the limit is 4.` })
+  expect(await $.prompt.submit(PROMPT)).toEqual({ drop: `🧠 You have 6 Claudes open — the limit is 4.${REPEATED}` })
   expect(world.refilled).toEqual([])
 
   world.limit = ''
@@ -1186,7 +1133,7 @@ test('with no focus session running, prompts are refused but /bod still goes thr
   world.locked = 'No focus session running. Start one on purpose: /bod focus 60 <goal>.'
   await $.session.start(SESSION)
 
-  expect((await $.prompt.submit(PROMPT)).drop).toBe(`🛑 No focus session running. Start one on purpose: /bod focus 60 <goal>.`)
+  expect((await $.prompt.submit(PROMPT)).drop).toBe(`🛑 No focus session running. Start one on purpose: /bod focus 60 <goal>.${REPEATED}`)
 
   const command = await $.prompt.submit({ ...PROMPT, text: '/bod focus 60 x', command: { name: 'bod', args: 'focus 60 x' } })
 
@@ -1302,7 +1249,7 @@ test('/bod out refuses prompts and counts down, and /bod out emergency still get
 
   expect(await $.command.run(BOD('out 30 go for a walk'))).toMatchObject({ text: 'Said.' })
   expect(world.commands).toContain('out 30 go for a walk')
-  expect((await $.prompt.submit(PROMPT)).drop).toBe(`🛑 You're on a forced break.`)
+  expect((await $.prompt.submit(PROMPT)).drop).toBe(`🛑 You're on a forced break.${REPEATED}`)
 
   await clock.advance(1000)
 

@@ -71,6 +71,6 @@ export type Form = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'bod': { view: View | null; now: number; form: Form | null; refused: string | null }
+    'bod': { view: View | null; now: number; form: Form | null }
   }
 }
