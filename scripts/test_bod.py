@@ -1053,6 +1053,17 @@ class Focus(unittest.TestCase):
         self.assertEqual(bod.focus_sound(state, NOW + minutes(6)), "break")
         self.assertIsNone(bod.focus_sound(state, NOW + minutes(7)))
 
+    def test_one_session_counts_down_the_end_of_wrap_up(self):
+        state = focusing(working(), started=NOW - minutes(60))
+        end = NOW + minutes(5)
+        bod.focus_sound(state, NOW + minutes(4))
+        self.assertFalse(bod.claim_countdown(state, end - timedelta(seconds=13)))
+        self.assertTrue(bod.claim_countdown(state, end - timedelta(seconds=12)))
+        self.assertFalse(bod.claim_countdown(state, end - timedelta(seconds=11)))
+        self.assertFalse(bod.claim_countdown(state, end))
+        self.assertEqual(bod.focus_sound(state, end), "break")
+        self.assertFalse(bod.claim_countdown(working(), NOW))
+
     def test_a_new_session_rings_again(self):
         state = focusing(working(), started=NOW - minutes(75))
         bod.focus_sound(state, NOW - minutes(14))
@@ -1123,6 +1134,7 @@ class ForcedBreak(unittest.TestCase):
         self.assertIsNone(shown["nudge"])
         self.assertIsNone(shown["next"])
         self.assertIsNone(bod.focus_sound(state, NOW + minutes(10)))
+        self.assertFalse(bod.claim_countdown(state, NOW + minutes(15) - timedelta(seconds=10)))
 
     def test_it_survives_being_away_and_the_state_file(self):
         state = self.on_one()
