@@ -191,6 +191,12 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       return ok(`Claude Bod is on ${e.argv.slice(3).join(' ')}.\n`)
     }
 
+    if (command === 'show') {
+      world.commands.push(e.argv.slice(2).join(' '))
+
+      return ok(JSON.stringify({ phase: 'break', ends: clock.now() + 20_000, goal: null, minutes: null, line: '🎯 Focus session over: take your break.', kindness: 'sip some water' }))
+    }
+
     if (command === 'note') {
       world.notes.push(e.init?.stdin ?? '')
 
@@ -721,6 +727,40 @@ test('the box is sized with the prompt box and wrapped lines counted, so it neve
   expect(cardTextRows('a'.repeat(20), ['short', 'b'.repeat(30)], 24 + 4)).toBe(1 + 1 + 2)
 })
 
+// A 40x100 band drawn again each second with the same `maxRows`, until it counts.
+const hold = (fit: ReturnType<typeof fitter>, maxRows: number) => {
+  for (let second = 0; second < 4; second += 1) {
+    fit.room(maxRows, 40, 100)
+    fit.settle()
+  }
+}
+
+test('a small moment is never learned, and a low room goes back up when the band has more', async () => {
+  const fit = fitter()
+
+  // Still small right after the box went up, then the band grows.
+  fit.drew(9)
+  expect(fit.room(1, 40, 100)).toBe(17)
+  expect(fit.settle()).toBe(true)
+  expect(fit.room(12, 40, 100)).toBe(17)
+  expect(fit.settle()).toBe(false)
+  expect(fit.unsaved()).toBe(null)
+
+  // Not drawn again since: no telling whether it's still small, so it doesn't count.
+  fit.room(1, 40, 100)
+  for (let second = 0; second < 10; second += 1) {
+    fit.settle()
+  }
+  expect(fit.unsaved()).toBe(null)
+
+  // Held low for real (a long prompt, say), then there's room again.
+  hold(fit, 4)
+  expect(fit.unsaved()).toEqual({ '40x100': 4 })
+  fit.drew(0)
+  expect(fit.room(12, 40, 100)).toBe(12)
+  expect(fit.unsaved()).toEqual({ '40x100': 12 })
+})
+
 test('once the box overflows the band, it keeps under the real room the band has at that terminal size', async () => {
   const fit = fitter()
 
@@ -728,6 +768,7 @@ test('once the box overflows the band, it keeps under the real room the band has
   expect(fit.room(3, 40, 100)).toBe(17)
   // A 17-row box went up, but other rows share the slot and the band only took 12.
   fit.drew(17)
+  hold(fit, 12)
   expect(fit.room(12, 40, 100)).toBe(12)
   // The band empties out between nudges (maxRows small again); the real room is kept.
   fit.drew(0)
@@ -742,7 +783,7 @@ test('what the band learned about its room is saved, and a new session starts ou
   expect(fit.unsaved()).toBe(null)
   fit.room(3, 40, 100)
   fit.drew(17)
-  fit.room(12, 40, 100)
+  hold(fit, 12)
   const saved = fit.unsaved()
 
   expect(saved).toEqual({ '40x100': 12 })
@@ -1233,6 +1274,25 @@ test('the break gets a big banner with something kind, and one line where it doe
 
   expect(await short.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
   expect(await short.find({ text: /take your break/ })).toBeDefined()
+})
+
+test('/bod show break previews the banner for a moment, and prompts still go through', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 8 }, surface: 'terminal' })
+
+  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
+  expect((await $.command.run(BOD('show break'))).text).toContain('up for 20 seconds')
+  expect(world.commands).toContain('show break')
+  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
+  expect(await ui.find({ text: '💛 sip some water' })).toBeDefined()
+  expect(await $.prompt.submit(PROMPT)).toEqual({ text: 'fix the bug' })
+  // A poll doesn't take it down early.
+  await clock.advance(10_000)
+  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
+  await clock.advance(11_000)
+  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
 })
 
 test('a nudge on the break takes the banner down to one line', async ($, on) => {

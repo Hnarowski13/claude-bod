@@ -423,7 +423,7 @@ async function bod($: EngineInterface, command: Command): Promise<Reply | null> 
 
     const { nudge, stop, next = null, paused = false, worked = null, skips = 0, merged = null, focus = null, ...rest } = JSON.parse(stdout) as Reply
 
-    await show($, { nudge, stop, next, paused, worked, skips, merged, focus }, rest.now)
+    await show($, withPreview({ nudge, stop, next, paused, worked, skips, merged, focus }, rest.now), rest.now)
 
     // A focus session just hit wrap-up or its break, and bod.py picked this session to ring.
     if (rest.sound) {
@@ -553,6 +553,29 @@ async function notePrompt($: EngineInterface, text: string) {
   await $.process.run(['python3', script, 'note'], { stdin: text, timeoutMs: 5000 }).catch(() => undefined)
 }
 
+// `/bod show break`: the break's banner in this session only, for as long as
+// bod.py says. Only what's drawn changes: no break starts, and prompts go
+// through (or don't) as before.
+let preview: Focus | null = null
+
+async function previewBreak($: EngineInterface): Promise<string> {
+  try {
+    preview = JSON.parse(await settings($, ['show', 'break'])) as Focus
+  } catch {
+    return 'Claude Bod could not show the break banner.'
+  }
+
+  await bod($, 'tick')
+
+  const seconds = Math.round(((preview?.ends ?? 0) - (await $.clock.now())) / 1000)
+
+  return `👀 Break banner preview, up for ${seconds} seconds in this Claude. It's not a real break. If you only see one line, the banner doesn't fit above the prompt at this window size.`
+}
+
+// `next` with the preview over it, while there's one.
+const withPreview = (next: View, at: number): View =>
+  preview !== null && preview.ends !== null && preview.ends > at ? { ...next, nudge: null, focus: preview } : next
+
 // Draws `next`. Only a real change redraws anything, not every poll.
 async function show($: EngineInterface, next: View | null, at: number) {
   const shown = await read($, view)
@@ -591,7 +614,19 @@ async function second($: EngineInterface) {
     shown = await read($, view)
   }
 
+  if (preview !== null && (preview.ends ?? 0) <= at) {
+    preview = null
+    await bod($, 'tick')
+    shown = await read($, view)
+  }
+
   refreshStatus($, shown, at)
+
+  // Draws the band again while its room is in doubt, so a small moment has passed before it counts.
+  if (bandFit.settle()) {
+    await update($, now, () => at)
+  }
+
   await saveRooms($)
 
   const focus = shown?.focus
@@ -756,20 +791,35 @@ export const bandRoom = (maxRows: number, terminalRows: number | undefined) =>
 // what else shares the band's slot (a status line several rows tall, say), so
 // when the box comes out taller than `maxRows` (the band scrolls), that
 // `maxRows` is the most the band can take at this terminal size, and the box
-// keeps under it from then on. `maxRows` isn't trusted on its own before
-// that: it's small for a moment while the band is still empty. What it learns
-// is kept in `$.store` (see `saveRooms`), so a restart or reload starts out knowing.
+// keeps under it from then on. It only counts once it has stayed the same for
+// SETTLE_SECONDS of redraws: it's small for a moment while the band is still
+// empty. A bigger `maxRows` later raises what was learned, so a low one
+// (a long prompt in the box, say) doesn't stick. What it learns is kept in
+// `$.store` (see `saveRooms`), so a restart or reload starts out knowing.
+const SETTLE_SECONDS = 3
+
 export function fitter() {
   // The band's real room, by terminal size ("rows x columns").
   let learned: Record<string, number> = {}
   let drawnRows = 0
   let isUnsaved = false
+  // A `maxRows` the box came out taller than, not yet trusted: how many
+  // seconds it's held, and whether the band was drawn again since the last.
+  let doubt: { size: string; rows: number; seconds: number; isRedrawn: boolean } | null = null
 
   return {
     room(maxRows: number, terminalRows: number | undefined, columns: number) {
       const size = `${terminalRows}x${columns}`
 
-      if (drawnRows > maxRows && learned[size] !== maxRows) {
+      if (drawnRows <= maxRows) {
+        doubt = null
+      } else if (doubt?.size === size && doubt.rows === maxRows) {
+        doubt.isRedrawn = true
+      } else {
+        doubt = { size, rows: maxRows, seconds: 0, isRedrawn: true }
+      }
+
+      if (maxRows > (learned[size] ?? maxRows)) {
         learned = { ...learned, [size]: maxRows }
         isUnsaved = true
       }
@@ -783,6 +833,30 @@ export function fitter() {
     // How tall the box drawn just now is, with the rows above it; 0 for no box.
     drew(rows: number) {
       drawnRows = rows
+
+      if (rows === 0) {
+        doubt = null
+      }
+    },
+    // Once a second: learns a `maxRows` that has held long enough. True when
+    // the band should be drawn again, to check it or to fit what was learned.
+    settle() {
+      if (doubt === null) {
+        return false
+      }
+
+      if (doubt.isRedrawn) {
+        doubt.seconds += 1
+        doubt.isRedrawn = false
+      }
+
+      if (doubt.seconds > SETTLE_SECONDS) {
+        learned = { ...learned, [doubt.size]: doubt.rows }
+        isUnsaved = true
+        doubt = null
+      }
+
+      return true
     },
     // Takes back what an earlier session learned.
     restore(saved: unknown) {
@@ -806,8 +880,10 @@ export function fitter() {
 }
 
 const bandFit = fitter()
-// Where the band's learned room is kept across sessions.
-const ROOMS_KEY = 'bandRooms'
+// Where the band's learned room is kept across sessions. The old key's rooms
+// could be a passing small `maxRows` (1 row, say), so they're dropped.
+const ROOMS_KEY = 'settledBandRooms'
+const OLD_ROOMS_KEY = 'bandRooms'
 
 // Saves what the band learned about its room. Not from the band's own hook:
 // a drawing doesn't write.
@@ -861,6 +937,7 @@ export const register: Register = on => {
     phase = null
     // Nice to have: the box still sizes itself without it.
     bandFit.restore(await $.store.get(ROOMS_KEY).catch(() => null))
+    await $.store.delete(OLD_ROOMS_KEY).catch(() => undefined)
 
     // bod.py doesn't run (no python3?): stay out of the way.
     if ((await bod($, 'tick')) === null) {
@@ -872,7 +949,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'bod',
       description: 'Start a focus session (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
-      argumentHint: '[focus 5|10|15|20|25|30|45|60|75|90 <goal>] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
+      argumentHint: '[focus 5|10|15|20|25|30|45|60|75|90 <goal>] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
     })
 
     $.clock.every(POLL_MS, () => void bod($, 'tick'))
@@ -921,6 +998,10 @@ export const register: Register = on => {
 
     if (setting === 'focus') {
       return { text: await startFocus($, args.slice(1)) }
+    }
+
+    if (setting === 'show' && args[1] === 'break') {
+      return { text: await previewBreak($) }
     }
 
     const reply = kindNow ? await bod($, 'kindnow') : moveNow ? await bod($, 'now') : null
