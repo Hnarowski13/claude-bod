@@ -1060,9 +1060,10 @@ def view(state, now, settings=None, worked=None, merged=None):
         "worked": int(worked.total_seconds()) if worked is not None else None,
         "skips": skips_today(state, now),
         "merged": {"count": merged, "cap": DAILY_PR_CAP} if merged is not None else None,
-        "focus": {"phase": "out", "ends": ms(out_until), "goal": state["out"]["activity"],
+        "focus": {"phase": "out", "ends": ms(out_until), "goal": state["out"]["activity"], "minutes": None,
                   "kindness": None, "line": f"🚶 {out_lock}"} if out_until else
                  {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
+                  "minutes": state["focus"]["minutes"] if phase != "none" else None,
                   "kindness": break_kindness(state, phase),
                   "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
         "locked": out_lock or cap_lock or focus_lock_text(phase, phase_ends),
