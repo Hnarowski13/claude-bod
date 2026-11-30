@@ -201,6 +201,17 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       return ok('Today\'s focus sessions:\n')
     }
 
+    if (command === 'out') {
+      world.commands.push(e.argv.slice(2).join(' '))
+      world.focus =
+        e.argv[3] === 'emergency'
+          ? null
+          : { phase: 'out', ends: clock.now() + 30 * 60 * 1000, goal: e.argv.slice(4).join(' '), line: "🚶 You're on a forced break." }
+      world.locked = world.focus === null ? null : "You're on a forced break."
+
+      return ok('Said.\n')
+    }
+
     if (command === 'focus-check') {
       return ok(world.focusRefusal)
     }
@@ -1190,6 +1201,31 @@ test('a nudge on the break takes the banner down to one line', async ($, on) => 
   expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
   expect(await ui.find({ text: /take your break/ })).toBeDefined()
   expect(await ui.find({ key: 'go' })).toBeDefined()
+})
+
+test('/bod out refuses prompts and counts down, and /bod out emergency still gets through to end it', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  expect(await $.command.run(BOD('out 30 go for a walk'))).toMatchObject({ text: 'Said.' })
+  expect(world.commands).toContain('out 30 go for a walk')
+  expect((await $.prompt.submit(PROMPT)).drop).toBe(`🛑 You're on a forced break.${REPEATED}`)
+
+  await clock.advance(1000)
+
+  expect(world.status).toMatch(/^🚶 29:59 left: go for a walk/)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+  expect(await ui.find({ text: /on a forced break/ })).toBeDefined()
+
+  const emergency = { name: 'bod', args: 'out emergency the site is down' }
+
+  expect((await $.prompt.submit({ ...PROMPT, text: '/bod out emergency the site is down', command: emergency })).drop).toBeUndefined()
+  await $.command.run(BOD('out emergency the site is down'))
+
+  expect(world.commands).toContain('out emergency the site is down')
+  expect((await $.prompt.submit(PROMPT)).drop).toBeUndefined()
 })
 
 test('a prompt that goes through is sent to the focus log; a refused one is not', async ($, on) => {

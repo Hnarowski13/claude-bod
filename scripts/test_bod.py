@@ -1073,6 +1073,72 @@ class Focus(unittest.TestCase):
                 bod.STATE_PATH = old
 
 
+class ForcedBreak(unittest.TestCase):
+    def on_one(self, state=None):
+        state = state or focusing(working())
+        bod.go_out(state, NOW, ["30", "go", "for", "a", "walk"])
+        return state
+
+    def test_it_refuses_prompts_until_its_minutes_are_up_even_in_a_focus_session(self):
+        state = self.on_one()
+        shown = bod.view(state, NOW + minutes(29))
+        self.assertIn("10:30 am", shown["locked"])
+        self.assertIn("go for a walk", shown["locked"])
+        self.assertEqual(shown["focus"]["phase"], "out")
+        self.assertEqual(shown["focus"]["ends"], int((NOW + minutes(30)).timestamp() * 1000))
+        shown = bod.view(state, NOW + minutes(30))
+        self.assertIsNone(shown["locked"])
+        self.assertEqual(shown["focus"]["phase"], "working")
+
+    def test_it_needs_a_listed_length_and_something_to_do(self):
+        for args, said in (([], "How long"), (["walk"], "How long"), (["5", "walk"], "Pick one of"),
+                           (["999", "walk"], "Pick one of"), (["30"], "What are you off to do")):
+            state = working()
+            self.assertIn(said, bod.go_out(state, NOW, args))
+            self.assertIsNone(state.get("out"))
+
+    def test_it_cannot_be_changed_or_swapped_for_a_focus_session(self):
+        state = self.on_one(working())
+        before = dict(state["out"])
+        self.assertIn("forced break", bod.go_out(state, NOW + minutes(1), ["10", "nap"]))
+        self.assertIn("forced break", bod.start_focus(state, NOW + minutes(1), ["30", "fix", "it"]))
+        self.assertEqual(state["out"], before)
+        self.assertIsNone(state.get("focus"))
+
+    def test_only_an_emergency_put_into_words_ends_it(self):
+        state = self.on_one()
+        self.assertIn("Say what the emergency is", bod.go_out(state, NOW + minutes(1), ["emergency"]))
+        self.assertIsNotNone(bod.out_ends(state, NOW + minutes(1)))
+        self.assertIn("over", bod.go_out(state, NOW + minutes(1), ["emergency", "site", "is", "down"]))
+        self.assertIsNone(bod.view(state, NOW + minutes(1))["locked"])
+        self.assertIn("not on a forced break", bod.go_out(state, NOW + minutes(2), ["emergency", "again"]))
+
+    def test_no_nudge_or_focus_sound_during_one(self):
+        state = focusing(working(move=6), started=NOW - minutes(50))
+        bod.advance(state, NOW, NOT_OVER)
+        self.assertIsNotNone(bod.view(state, NOW)["nudge"])
+        self.on_one(state)
+        shown = bod.view(state, NOW + minutes(10))
+        self.assertIsNone(shown["nudge"])
+        self.assertIsNone(shown["next"])
+        self.assertIsNone(bod.focus_sound(state, NOW + minutes(10)))
+
+    def test_it_survives_being_away_and_the_state_file(self):
+        state = self.on_one()
+        self.assertEqual(bod.fresh_state(NOW, state)["out"], state["out"])
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(bod, "STATE_PATH", os.path.join(folder, "s.json")):
+            bod.save_state(state)
+            self.assertEqual(bod.load_state()["out"], state["out"])
+
+    def test_one_that_cannot_be_read_never_locks_her_out(self):
+        for broken in ("soon", {}, {"ends": "soon"}, {"ends": None}, {"ends": (NOW + minutes(9)).isoformat()},
+                       {"activity": "walk", "ends": (NOW + minutes(9999)).isoformat()}):
+            state = focusing(working())
+            state["out"] = broken
+            self.assertIsNone(bod.view(state, NOW)["locked"])
+
+
 class FocusLog(unittest.TestCase):
     def setUp(self):
         folder = tempfile.mkdtemp()

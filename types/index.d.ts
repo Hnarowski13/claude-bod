@@ -27,13 +27,13 @@ export type View = {
   merged?: { count: number; cap: number } | null
   /** Where the focus session stands: running, wrapping up, on the break after, or none running. */
   focus?: Focus | null
-  /** Why prompts are refused: today's hours are past the hard cap, or no focus session is running. Null while they go through. */
+  /** Why prompts are refused: she's on a forced break, today's hours are past the hard cap, or no focus session is running. Null while they go through. */
   locked?: string | null
 }
 
-/** The focus session, as `bod.py` prints it. */
+/** The focus session, as `bod.py` prints it, or the forced break (`out`) she's on instead: its goal is what she's off to do. */
 export type Focus = {
-  phase: 'working' | 'wrap-up' | 'break' | 'none'
+  phase: 'working' | 'wrap-up' | 'break' | 'none' | 'out'
   /** When this phase ends, in epoch milliseconds; null when no session is running. */
   ends: number | null
   /** What she said she wants to get done; null when no session is running. */
