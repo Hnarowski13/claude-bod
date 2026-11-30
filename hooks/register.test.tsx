@@ -443,7 +443,7 @@ test('a focus session says when to wrap up, when one minute of it is left, and w
   expect(world.spoken).toEqual([
     'Samantha: Time to wrap up',
     'Samantha: One minute left to wrap up',
-    'Daniel: Time to take your break. Have a nice break, take a deep breath',
+    'Daniel: Time to take your break. Have a nice break, take a deep breath, and give yourself a hug',
   ])
   expect(world.played).toEqual([])
 })

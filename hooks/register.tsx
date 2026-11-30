@@ -44,7 +44,7 @@ const SOUND = '/System/Library/Sounds/Glass.aiff'
 const FOCUS_WORDS = {
   'wrap-up': { voice: 'Samantha', text: 'Time to wrap up' },
   'last-minute': { voice: 'Samantha', text: 'One minute left to wrap up' },
-  break: { voice: 'Daniel', text: 'Time to take your break. Have a nice break, take a deep breath' },
+  break: { voice: 'Daniel', text: 'Time to take your break. Have a nice break, take a deep breath, and give yourself a hug' },
 } as const
 // What plays instead when the words can't be spoken (the voice isn't installed, say).
 const FOCUS_SOUNDS = {
