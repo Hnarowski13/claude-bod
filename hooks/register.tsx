@@ -306,7 +306,9 @@ let dueAsked: number | null = null
 
 // Refuses a prompt: says why, then repeats the whole prompt (pastes included)
 // so she can copy it, since Claude Code doesn't always put it back in the box.
-const refuse = (reason: string, prompt: string) => ({ drop: `${reason}\n\nYour prompt:\n\n${prompt}` })
+// A refusal is plain text that mods can't color, so the heading's color is emoji.
+const YOUR_PROMPT = '🟡🟡🟡 Your prompt: 🟡🟡🟡'
+const refuse = (reason: string, prompt: string) => ({ drop: `${reason}\n\n\n${YOUR_PROMPT}\n\n${prompt}` })
 
 // What starting a focus session asks first, and its answers.
 const DESK_QUESTION = 'Are you at your desk?'

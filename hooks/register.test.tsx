@@ -18,7 +18,7 @@ const BAND = {
 } as const
 const PROMPT = { text: 'fix the bug', wait: false, origin: { kind: 'composer' } } as const
 // What every refusal ends with: the prompt, to copy.
-const REPEATED = '\n\nYour prompt:\n\nfix the bug'
+const REPEATED = '\n\n\n🟡🟡🟡 Your prompt: 🟡🟡🟡\n\nfix the bug'
 const START = 1_000_000
 // `/bod <args>` as she'd type it.
 const BOD = (args: string) =>
