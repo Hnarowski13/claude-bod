@@ -73,6 +73,8 @@ const PROMPT_ROWS = 3
 const view = atom({ plugin: 'bod', key: 'view' } as const, null)
 const now = atom({ plugin: 'bod', key: 'now' } as const, 0)
 const form = atom({ plugin: 'bod', key: 'form' } as const, null)
+// The last prompt that was refused, until one goes through or she closes it.
+const refused = atom({ plugin: 'bod', key: 'refused' } as const, null)
 
 type Command = 'tick' | 'now' | 'kindnow' | 'go' | 'swap' | 'done' | 'snooze' | 'beep' | 'countdown'
 type Press = { go: () => void; swap: () => void; done: () => void; snooze: () => void }
@@ -315,11 +317,85 @@ let dueAsked: number | null = null
 // The end of wrap-up this session already asked to count down to.
 let countdownAsked: number | null = null
 
-// Refuses a prompt: says why, then repeats the whole prompt (pastes included)
-// so she can copy it, since Claude Code doesn't always put it back in the box.
-// A refusal is plain text that mods can't color, so the heading's color is emoji.
-const YOUR_PROMPT = '🟡🟡🟡 Your prompt: 🟡🟡🟡'
-const refuse = (reason: string, prompt: string) => ({ drop: `${reason}\n\n\n${YOUR_PROMPT}\n\n${prompt}` })
+// Refuses a prompt: says why, and keeps the whole prompt (pastes included) in
+// a yellow box in the band, since Claude Code doesn't always put it back. The
+// refusal itself can't hold it: it's one line in one color, where a line break
+// shows as "\uFFFD". It's only there, on that one line, when the prompt came
+// from another app (which may not draw the band) or couldn't be kept.
+async function refuse($: EngineInterface, reason: string, prompt: string, isTypedHere: boolean) {
+  const isKept =
+    isTypedHere &&
+    (await update($, refused, () => prompt).then(
+      () => true,
+      () => false,
+    ))
+
+  return { drop: isKept ? reason : `${reason} 🟡 Your prompt: ${prompt.replace(/\s+/g, ' ').trim()}` }
+}
+
+// A prompt went through: the refused one's box comes down. Never holds it up.
+async function clearRefused($: EngineInterface) {
+  await update($, refused, () => null).catch(() => undefined)
+}
+
+// How many lines of a refused prompt its box shows; copy takes all of it.
+const REFUSED_LINES = 4
+
+// The refused prompt, to copy: a yellow box, or one line where that has no
+// room. Comes with how many rows it takes.
+export function refusedBox({ Box, Button, Text }: Drawing, prompt: string, copy: () => void, close: () => void, rows: number) {
+  // Only for show (copy has it as typed): a control character could garble the box.
+  const lines = prompt
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, '  ')
+    .replace(/(?!\n)\p{Cc}/gu, '')
+    .split('\n')
+  const shown = lines.slice(0, REFUSED_LINES)
+  const more = lines.length - shown.length
+  const buttons = [
+    <Button key="copy-prompt" label="copy" onPress={copy} />,
+    <Button key="close-prompt" label="close" onPress={close} />,
+  ]
+  // The frame, the heading, the lines, and how many more there are.
+  const height = 2 + 1 + shown.length + (more > 0 ? 1 : 0)
+
+  if (height > rows) {
+    const tree = (
+      <Box key="refused" gap={1}>
+        <Text bold color="yellow">
+          Your prompt:
+        </Text>
+        {buttons}
+        <Text wrap="truncate-end">{lines.join(' ')}</Text>
+      </Box>
+    )
+
+    return { tree, rows: 1 }
+  }
+
+  const tree = (
+    <Box key="refused" flexDirection="column" borderStyle="round" borderColor="yellow" paddingX={1}>
+      <Box gap={1}>
+        <Text bold color="yellow">
+          Your prompt:
+        </Text>
+        {buttons}
+      </Box>
+      {shown.map(text => (
+        <Text wrap="truncate-end">{text === '' ? ' ' : text}</Text>
+      ))}
+      {more > 0 ? <Text dimColor>{`+ ${more} more ${more === 1 ? 'line' : 'lines'} (copy takes all of it)`}</Text> : null}
+    </Box>
+  )
+
+  return { tree, rows: height }
+}
+
+async function copyRefused($: EngineInterface, prompt: string) {
+  const { isCopied } = await $.ui.copy({ text: prompt }).catch(() => ({ isCopied: false }))
+
+  $.ui.toast(isCopied ? 'Copied your prompt' : "Couldn't copy your prompt")
+}
 
 // What starting a focus session asks first, and its answers.
 const DESK_QUESTION = 'Are you at your desk?'
@@ -933,12 +1009,13 @@ export const register: Register = on => {
       return next(e)
     }
 
+    const isTypedHere = e.origin.kind === 'composer'
     const over = await overLimit($)
 
-    // Not put back in the box from here: when Claude Code does that itself,
-    // her words showed twice. The refusal repeats them instead.
+    // Not put back where she types from here: when Claude Code does that
+    // itself, her words showed twice. A box in the band keeps them instead.
     if (over !== null) {
-      return refuse(over, e.text)
+      return refuse($, over, e.text, isTypedHere)
     }
 
     // `/bod` itself is never locked: it's how she starts a focus session.
@@ -953,6 +1030,7 @@ export const register: Register = on => {
 
     if (reply === null) {
       await show($, null, await $.clock.now())
+      await clearRefused($)
 
       return next(e)
     }
@@ -960,11 +1038,12 @@ export const register: Register = on => {
     // Past today's hard cap on Claude time (nothing goes through until
     // midnight), or no focus session running.
     if (reply.locked) {
-      return refuse(`🛑 ${reply.locked}`, e.text)
+      return refuse($, `🛑 ${reply.locked}`, e.text, isTypedHere)
     }
 
     if (!locks(reply.nudge)) {
       await notePrompt($, e.text)
+      await clearRefused($)
 
       return next(e)
     }
@@ -972,8 +1051,10 @@ export const register: Register = on => {
     const how = reply.nudge.kind === 'move' ? 'Press go and then done' : 'Press done'
 
     return refuse(
+      $,
       `${ICONS[reply.nudge.kind]} ${headline(reply.nudge)} first! ${how}, or "not now" for 5 minutes (click a button, or ctrl+x tab for the keys).`,
       e.text,
+      isTypedHere,
     )
   })
 
@@ -1020,15 +1101,17 @@ export const register: Register = on => {
 
     // bod.py's line for the focus session: time to wrap up, or why prompts are refused.
     const focus = shown?.focus?.line ?? null
+    const prompt = await read($, refused)
 
-    if (e.props.hasSurvey || shown === null || (shown.nudge === null && shown.stop === null && focus === null)) {
+    if (e.props.hasSurvey || (prompt === null && (shown === null || (shown.nudge === null && shown.stop === null && focus === null)))) {
       bandFit.drew(0)
       return next(e)
     }
 
     const elements = $.ui.resolve(e)
     const { Box, Text } = elements
-    const { nudge, stop } = shown
+    const nudge = shown?.nudge ?? null
+    const stop = shown?.stop ?? null
     // Read up here so a running timer draws the band again every second.
     const at = await read($, now)
     const rows = []
@@ -1038,9 +1121,13 @@ export const register: Register = on => {
     }
 
     // The break gets its banner when there's room and no nudge needs it.
-    const room = bandFit.room(e.props.maxRows, e.viewport?.rows, e.props.bodyColumns) - rows.length
-    const banner = nudge === null && shown.focus ? breakBanner(elements, shown.focus, at, room, e.props.bodyColumns) : null
-    const bannerRows = banner === null ? 0 : rows.length + banner.rows
+    // A refused prompt always has a row kept for it; its box takes what's left.
+    const bandRows = bandFit.room(e.props.maxRows, e.viewport?.rows, e.props.bodyColumns)
+    const room = bandRows - rows.length - (prompt === null ? 0 : 1)
+    const banner = nudge === null && shown?.focus ? breakBanner(elements, shown.focus, at, room, e.props.bodyColumns) : null
+    // How many rows are taken so far, and whether any of them is a box.
+    let taken = rows.length + (banner?.rows ?? (focus === null ? 0 : 1))
+    let hasBox = banner !== null
 
     if (banner !== null) {
       rows.push(banner.tree)
@@ -1055,11 +1142,20 @@ export const register: Register = on => {
       const boxRoom = room - (focus === null ? 0 : 1)
       const box = locks(nudge) ? card(elements, nudge, at, press, boxRoom, e.props.bodyColumns) : null
 
-      bandFit.drew(box === null ? 0 : rows.length + box.rows)
+      taken += box?.rows ?? 1
+      hasBox ||= box !== null
       rows.push(box?.tree ?? line(elements, nudge, at, press))
-    } else {
-      bandFit.drew(bannerRows)
     }
+
+    if (prompt !== null) {
+      const kept = refusedBox(elements, prompt, () => void copyRefused($, prompt), () => void clearRefused($), bandRows - taken)
+
+      taken += kept.rows
+      hasBox ||= kept.rows > 1
+      rows.push(kept.tree)
+    }
+
+    bandFit.drew(hasBox ? taken : 0)
 
     if (rows.length === 0) {
       return next(e)
