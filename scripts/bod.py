@@ -60,6 +60,10 @@ Entry points:
                   Starts a focus session (60 minutes when no length is
                   given). Prompts only go through while one runs; when its
                   time is up she gets a few minutes to wrap up, then a break.
+  bod.py focus-check <the same>
+                  Says why `focus` wouldn't start a session, or nothing when
+                  it would. The mod runs it before asking if she's at her
+                  desk. Changes nothing.
   bod.py note     Run by the mod on every prompt that goes through, the
                   prompt on stdin: adds it to the focus session's log.
   bod.py recall <what she remembers>
@@ -509,6 +513,17 @@ def focus(args):
             keep_in_history(finished)
         save_state(state)
     print(said)
+
+
+def focus_check(args):
+    """Prints why a session wouldn't start, or nothing. Tries it on state that's never saved."""
+    now = datetime.now().astimezone()
+    with locked():
+        state = load_state() or fresh_state(now)
+    before = state.get("focus")
+    said = start_focus(state, now, args)
+    if state.get("focus") is before:
+        print(said)
 
 
 def keep_in_history(session):
@@ -1278,6 +1293,8 @@ if __name__ == "__main__":
         choose(sys.argv[1:])
     elif mode == "focus":
         focus(sys.argv[2:])
+    elif mode == "focus-check":
+        focus_check(sys.argv[2:])
     elif mode in ("note", "recall", "log"):
         focus_record(mode, sys.argv[2:])
     elif mode == "settings":

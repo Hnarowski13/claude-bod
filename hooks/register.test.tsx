@@ -38,6 +38,11 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     // Everything said out loud, with its voice, in order; and whether saying it fails.
     spoken: [] as string[],
     isMute: false,
+    // Her answer to the desk question (null: it's closed, or can't be shown), and every question asked.
+    answer: "Yes, I'm at my desk" as string | null,
+    asked: [] as string[],
+    // Why bod.py says a focus session can't start; '' when it can.
+    focusRefusal: '',
     // What the next tick says to play for the focus session, as bod.py would; cleared once said.
     focusSound: null as 'wrap-up' | 'last-minute' | 'break' | null,
     hasBeeped: false,
@@ -121,6 +126,18 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
 
     return { value: undefined }
   })
+  // `$.ui.ask` is a call of the AskUserQuestion tool.
+  on('tool.call', { tool: 'AskUserQuestion' }, (_$, e) => {
+    const question = e.questions[0]?.question ?? ''
+
+    world.asked.push(question)
+
+    if (world.answer === null) {
+      return { deny: 'dismissed' }
+    }
+
+    return { result: { questions: e.questions, answers: { [question]: world.answer } } }
+  })
   on('audio.speak', (_$, e) => {
     if (world.isMute) {
       throw new Error('the voice is not installed')
@@ -182,6 +199,10 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       world.commands.push(e.argv.slice(2).join(' '))
 
       return ok('Today\'s focus sessions:\n')
+    }
+
+    if (command === 'focus-check') {
+      return ok(world.focusRefusal)
     }
 
     if (command === 'focus') {
@@ -1030,6 +1051,50 @@ test('/bod focus starts a session through bod.py, and the status line leads with
   await clock.advance(1000)
 
   expect(world.status).toMatch(/^🎯 59:59 left: fix the sorting bug/)
+})
+
+test('a focus session only starts once she says she is at her desk', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  for (const answer of ['Not yet', 'in a minute', null]) {
+    world.answer = answer
+
+    expect((await $.command.run(BOD('focus 60 fix the sorting bug'))).text).toContain('No focus session started')
+  }
+
+  expect(world.asked).toEqual(Array(3).fill('Are you at your desk?'))
+  expect(world.focus).toBeNull()
+
+  world.answer = "Yes, I'm at my desk"
+
+  expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({ text: '🎯 Focus session started.' })
+})
+
+test('/bod focus desk starts without the question, and a goal may still start with desk', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.answer = null
+  await $.session.start(SESSION)
+
+  expect((await $.command.run(BOD('focus desk cleanup'))).text).toContain('/bod focus desk <minutes> <goal>')
+  expect(world.asked).toHaveLength(1)
+
+  expect(await $.command.run(BOD('focus desk 60 fix the sorting bug'))).toMatchObject({ text: '🎯 Focus session started.' })
+  expect(world.asked).toHaveLength(1)
+  expect(world.commands).toContain('focus 60 fix the sorting bug')
+})
+
+test('the desk question is not asked when no focus session can start', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focusRefusal = 'Break first: the next focus session can start at 1:39 pm.\n'
+  await $.session.start(SESSION)
+
+  expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({ text: 'Break first: the next focus session can start at 1:39 pm.' })
+  expect(world.asked).toEqual([])
+  expect(world.focus).toBeNull()
 })
 
 test('a long goal is cut short in the status line', async ($, on) => {

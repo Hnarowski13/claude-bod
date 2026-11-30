@@ -1,4 +1,6 @@
 """Tests for bod.py. Run: python3 -m unittest discover scripts"""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -967,6 +969,25 @@ class Focus(unittest.TestCase):
         self.assertIn("30 minutes", said)
         self.assertIn("10:30 am", said)
         self.assertEqual(state["focus"], {"started": NOW.isoformat(), "minutes": 30, "goal": "fix the sorting bug"})
+
+    def test_the_check_before_the_desk_question_says_only_why_not_and_starts_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "s.json")
+            for state, args, said in (
+                (working(), ["30", "fix", "it"], ""),
+                (working(), ["30"], "What do you want to get done"),
+                (focusing(working(), started=NOW - minutes(10)), ["30", "fix", "it"], "already running"),
+            ):
+                out = io.StringIO()
+                with mock.patch.object(bod, "load_state", return_value=state), \
+                        mock.patch.object(bod, "save_state") as save, \
+                        mock.patch.object(bod, "STATE_PATH", path), \
+                        mock.patch.object(bod, "focus_phase", lambda s, _now, real=bod.focus_phase: real(s, NOW)), \
+                        contextlib.redirect_stdout(out):
+                    bod.focus_check(args)
+                save.assert_not_called()
+                self.assertIn(said, out.getvalue())
+                self.assertEqual(bool(out.getvalue()), bool(said))
 
     def test_sixty_minutes_when_no_length_is_given(self):
         state = working()

@@ -308,6 +308,46 @@ let dueAsked: number | null = null
 // so she can copy it, since Claude Code doesn't always put it back in the box.
 const refuse = (reason: string, prompt: string) => ({ drop: `${reason}\n\nYour prompt:\n\n${prompt}` })
 
+// What starting a focus session asks first, and its answers.
+const DESK_QUESTION = 'Are you at your desk?'
+const AT_DESK = "Yes, I'm at my desk"
+const NOT_YET = 'Not yet'
+
+// `/bod focus 60 fix the sorting bug`: asks if she's at her desk, then bod.py
+// starts the session. Only a yes starts it. `/bod focus desk 60 <goal>` says
+// so up front: the way in if the question can't be shown, since with no
+// session every prompt is refused. Nothing is asked when no session could
+// start anyway (one is running, it's the break, there's no goal).
+async function startFocus($: EngineInterface, args: string[]): Promise<string> {
+  const saidDesk = args[0] === 'desk' && /^\d+$/.test(args[1] ?? '')
+  const rest = saidDesk ? args.slice(1) : args
+
+  if (!saidDesk) {
+    const refusal = await settings($, ['focus-check', ...rest])
+
+    if (refusal !== '') {
+      return refusal
+    }
+
+    const answer = await $.ui.ask(DESK_QUESTION, { options: [AT_DESK, NOT_YET], header: 'Focus' }).catch(() => null)
+
+    if (answer === null) {
+      return "No focus session started: the desk question was closed or couldn't be shown. If you're at your desk, run it again, or skip the question: /bod focus desk <minutes> <goal>"
+    }
+
+    if (answer !== AT_DESK) {
+      return 'No focus session started. Get set up at your desk, then run the same /bod focus again.'
+    }
+  }
+
+  const said = await settings($, ['focus', ...rest])
+
+  // Puts it in the status line straight away.
+  await bod($, 'tick')
+
+  return said
+}
+
 // Says where the focus session is, or plays its sound when it can't be said.
 async function announce($: EngineInterface, moment: keyof typeof FOCUS_WORDS) {
   const { voice, text } = FOCUS_WORDS[moment]
@@ -811,14 +851,8 @@ export const register: Register = on => {
       return { text: await settings($, args) }
     }
 
-    // `/bod focus 60 fix the sorting bug`: bod.py starts the session (or says
-    // why not), and a tick puts it in the status line straight away.
     if (setting === 'focus') {
-      const said = await settings($, args)
-
-      await bod($, 'tick')
-
-      return { text: said }
+      return { text: await startFocus($, args.slice(1)) }
     }
 
     const reply = kindNow ? await bod($, 'kindnow') : moveNow ? await bod($, 'now') : null
