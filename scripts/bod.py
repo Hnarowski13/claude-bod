@@ -39,6 +39,9 @@ Entry points:
   bod.py show move | plank | kind | check | music | off
                   Puts that nudge on show right now, to try the band out
                   without waiting for a timer.
+  bod.py show break
+                  `/bod show break`: what the break's banner would say, as
+                  JSON, for the mod to preview. Changes nothing.
   bod.py level gentle | chair | taichi | easy | medium | hard
                   How much exercise each nudge asks for: one gentle
                   movement (no exercise at all), one movement done
@@ -139,6 +142,8 @@ WRAP_UP_MINUTES = 5
 # A sound this long before wrap-up ends, so the break doesn't catch her mid-sentence.
 LAST_MINUTE_SECONDS = 60
 FOCUS_BREAK_MINUTES = 10
+# How long `/bod show break` keeps its preview of the break's banner up.
+PREVIEW_SECONDS = 20
 # How close to the end of wrap-up a session may claim the spoken countdown of
 # its last 10 seconds: a little early, so "10" is said on time.
 COUNTDOWN_CLAIM_SECONDS = 12
@@ -898,8 +903,10 @@ def hook():
     )
 
 
-def advance(state, now, worked_today=lambda now: today(now)[0], settings=None):
-    """Put the next nudge on show once one is due and nothing else is showing."""
+def advance(state, now, worked_today=lambda now: today(now)[0], settings=None, asked=False):
+    """Put the next nudge on show once one is due and nothing else is showing.
+    On a focus session's break none goes up, and one put off with "not now"
+    waits for its end, so the banner has the band, unless she `asked` for it."""
     settings = {**DEFAULT_SETTINGS, **(settings or load_settings())}
     if state["stop"] and state["stop"]["date"] != now.date().isoformat():
         state["stop"] = None
@@ -909,6 +916,10 @@ def advance(state, now, worked_today=lambda now: today(now)[0], settings=None):
         if pending and not pending["started"]:
             state["pending"] = None
         return
+    phase, phase_ends = focus_phase(state, now)
+    on_break = phase == "break" and not asked
+    if on_break and pending and pending["snoozed_until"] and now < pending["snoozed_until"] < phase_ends:
+        pending["snoozed_until"] = phase_ends
     if pending or (state["quiet_until"] and now < state["quiet_until"]):
         return
 
@@ -918,6 +929,8 @@ def advance(state, now, worked_today=lambda now: today(now)[0], settings=None):
             # Not a nudge to finish: it stays up for the day, beside the others.
             state["stop"] = {"text": stop_nudge(worked), "date": now.date().isoformat()}
         state["last_cap"] = now
+    if on_break:
+        return
     # The check-in first: it's the rare one, and the exercise is never far behind.
     if is_on(settings, "check") and due(state, "last_check", CHECK_IN_MINUTES, now):
         pending = {"kind": "check", "text": fog_fix(state["checks"]), "seconds": None}
@@ -1020,14 +1033,17 @@ def upcoming(state, now, settings=None):
     while it's switched off, or None while a nudge is on show. Nothing new
     shows during the pause after a done, and a nudge put off with "not now"
     comes back when its snooze ends, ahead of the rest, so neither can show
-    before then either."""
+    before then either. Nor does anything new on a focus session's break."""
     pending = state["pending"]
     earliest = state["quiet_until"] or now
+    phase, phase_ends = focus_phase(state, now)
+    if phase == "break":
+        earliest = max(earliest, phase_ends)
     if pending:
         snoozed = pending["snoozed_until"]
         if not (snoozed and now < snoozed):
             return None
-        earliest = snoozed
+        earliest = max(earliest, snoozed)
     settings = {**DEFAULT_SETTINGS, **(settings or load_settings())}
     every = {"move": settings["every"], "kind": settings["kind"]}
     return {
@@ -1181,13 +1197,27 @@ def show(kind):
         # Shown even when it's switched off: this is for trying the band out.
         # The switched-off reminder shows as if exercises were off.
         trying = {"move": "off"} if kind == "off" else {SWITCH[kind]: "on"}
-        advance(state, now, lambda now: timedelta(0), {**load_settings(), **trying})
+        advance(state, now, lambda now: timedelta(0), {**load_settings(), **trying}, asked=True)
         if plank:
             # A lone plank, to see the countdown.
             text, seconds, count = exercise("easy", [next(e for e in EXERCISES if "plank" in e[0])])
             state["pending"].update(text=text, seconds=seconds, count=count)
         save_state(state)
     print(json.dumps(view(state, now)))
+
+
+def show_break():
+    """The break's banner as the mod draws it, up for PREVIEW_SECONDS, its
+    line the one a break starting now would have. No break starts."""
+    now = datetime.now().astimezone()
+    print(json.dumps({
+        "phase": "break",
+        "ends": int((now + timedelta(seconds=PREVIEW_SECONDS)).timestamp() * 1000),
+        "goal": None,
+        "minutes": None,
+        "line": focus_line("break", now + timedelta(minutes=FOCUS_BREAK_MINUTES), None),
+        "kindness": compassion(int(now.timestamp())),
+    }))
 
 
 def per_nudge(level):
@@ -1414,6 +1444,8 @@ if __name__ == "__main__":
                           "choices": {key: list(choices) for key, choices in CHOICES.items()}}))
     elif mode == "info":
         print(info(load_settings()))
+    elif mode == "show" and sys.argv[2:] == ["break"]:
+        show_break()
     elif mode == "show" and sys.argv[2:] and sys.argv[2] in (*LAST, "plank"):
         show(sys.argv[2])
     else:

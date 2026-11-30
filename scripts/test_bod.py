@@ -562,6 +562,15 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(self.run_bod("tick", path)["nudge"]["kind"], "kind")
             self.assertEqual(self.run_bod("show", path, "check")["nudge"]["kind"], "check")
 
+    def test_show_break_previews_the_banner_and_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "state.json")
+            shown = self.run_bod("show", path, "break")
+            self.assertEqual(shown["phase"], "break")
+            self.assertIn(shown["kindness"], bod.COMPASSION)
+            self.assertIn("take your break", shown["line"])
+            self.assertFalse(os.path.exists(path))
+
     def test_level_and_every_are_kept_and_checked(self):
         run = lambda *args: subprocess.run(  # noqa: E731
             [sys.executable, os.path.join(HERE, "bod.py"), *args], capture_output=True, text=True
@@ -964,6 +973,31 @@ class Focus(unittest.TestCase):
         self.assertIn(kindness, bod.COMPASSION)
         self.assertEqual(bod.view(state, NOW + minutes(9))["focus"]["kindness"], kindness)
         self.assertIsNone(bod.view(state, NOW - minutes(1))["focus"]["kindness"])
+
+    def test_no_nudge_goes_up_on_the_break_until_it_is_over(self):
+        state = focusing(working(move=11, music=61), started=NOW - minutes(66))
+        bod.advance(state, NOW, NOT_OVER)
+        self.assertIsNone(state["pending"])
+        self.assertEqual(bod.upcoming(state, NOW)["move"], NOW + minutes(9))
+        bod.advance(state, NOW + minutes(9), NOT_OVER)
+        self.assertIsNotNone(state["pending"])
+
+    def test_a_nudge_put_off_waits_for_the_end_of_the_break(self):
+        state = focusing(working(), started=NOW - minutes(66))
+        bod.right_now(state, NOW, bod.DEFAULT_SETTINGS)
+        state["pending"]["snoozed_until"] = NOW + minutes(2)
+        bod.advance(state, NOW, NOT_OVER)
+        self.assertIsNone(bod.view(state, NOW + minutes(8))["nudge"])
+        self.assertIsNotNone(bod.view(state, NOW + minutes(9))["nudge"])
+
+    def test_a_nudge_already_up_or_asked_for_stays_up_on_the_break(self):
+        state = focusing(working(), started=NOW - minutes(66))
+        bod.right_now(state, NOW, bod.DEFAULT_SETTINGS)
+        bod.advance(state, NOW, NOT_OVER)
+        self.assertIsNotNone(bod.view(state, NOW)["nudge"])
+        state = focusing(working(move=11), started=NOW - minutes(66))
+        bod.advance(state, NOW, NOT_OVER, asked=True)
+        self.assertEqual(state["pending"]["kind"], "move")
 
     def test_after_the_break_a_new_session_is_needed(self):
         shown = bod.view(focusing(working(), started=NOW - minutes(75)), NOW)
