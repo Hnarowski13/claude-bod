@@ -941,6 +941,7 @@ class Focus(unittest.TestCase):
         self.assertIsNone(shown["locked"])
         self.assertEqual(shown["focus"]["phase"], "working")
         self.assertEqual(shown["focus"]["goal"], "fix the sorting bug")
+        self.assertEqual(shown["focus"]["minutes"], 60)
         self.assertIsNone(shown["focus"]["line"])
         self.assertEqual(shown["focus"]["ends"], int((NOW + minutes(1)).timestamp() * 1000))
 

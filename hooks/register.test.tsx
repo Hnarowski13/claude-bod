@@ -207,7 +207,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
 
     if (command === 'focus') {
       world.commands.push(e.argv.slice(2).join(' '))
-      world.focus = { phase: 'working', ends: clock.now() + 60 * 60 * 1000, goal: e.argv.slice(4).join(' '), line: null }
+      world.focus = { phase: 'working', ends: clock.now() + 60 * 60 * 1000, goal: e.argv.slice(4).join(' '), minutes: Number(e.argv[3]), line: null }
       world.locked = null
 
       return ok('🎯 Focus session started.\n')
@@ -1047,6 +1047,7 @@ test('/bod focus starts a session through bod.py, and the status line leads with
 
   expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({ text: '🎯 Focus session started.' })
   expect(world.commands).toContain('focus 60 fix the sorting bug')
+  expect(world.spoken).toEqual(['Samantha: Starting focus sesh, 60 minutes. fix the sorting bug'])
 
   await clock.advance(1000)
 
@@ -1065,6 +1066,7 @@ test('a focus session only starts once she says she is at her desk', async ($, o
   }
 
   expect(world.asked).toEqual(Array(3).fill('Are you at your desk?'))
+  expect(world.spoken).toEqual([])
   expect(world.focus).toBeNull()
 
   world.answer = "Yes, I'm at my desk"
@@ -1093,7 +1095,9 @@ test('the desk question is not asked when no focus session can start', async ($,
   await $.session.start(SESSION)
 
   expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({ text: 'Break first: the next focus session can start at 1:39 pm.' })
+  expect(await $.command.run(BOD('focus desk 60 fix the sorting bug'))).toMatchObject({ text: 'Break first: the next focus session can start at 1:39 pm.' })
   expect(world.asked).toEqual([])
+  expect(world.spoken).toEqual([])
   expect(world.focus).toBeNull()
 })
 

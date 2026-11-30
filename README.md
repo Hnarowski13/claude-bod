@@ -32,7 +32,7 @@ Answer `y` to add the marketplace, then pick a scope (user, so it works in every
 claude plugin install bod --marketplace Hnarowski13/claude-bod
 ```
 
-Needs `python3` on your PATH. The movement timer's sound uses macOS's `afplay`, and a focus session's wrap-up, last minute and break are said out loud in macOS's Samantha and Daniel voices (a sound plays instead if one isn't installed).
+Needs `python3` on your PATH. The movement timer's sound uses macOS's `afplay`, and a focus session's start (its minutes and goal), wrap-up, last minute and break are said out loud in macOS's Samantha and Daniel voices (a sound plays instead if one isn't installed).
 
 ### Developing
 

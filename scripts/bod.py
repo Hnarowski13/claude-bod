@@ -980,6 +980,7 @@ def view(state, now, settings=None, worked=None, merged=None):
         "skips": skips_today(state, now),
         "merged": {"count": merged, "cap": DAILY_PR_CAP} if merged is not None else None,
         "focus": {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
+                  "minutes": state["focus"]["minutes"] if phase != "none" else None,
                   "kindness": break_kindness(state, phase),
                   "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
         "locked": cap_lock or focus_lock_text(phase, phase_ends),
