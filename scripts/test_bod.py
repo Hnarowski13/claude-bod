@@ -1218,7 +1218,7 @@ class EarnedSessions(unittest.TestCase):
     def test_one_task_earns_one_session_of_any_length(self):
         for length in ("5", "90"):
             state = working()
-            self.assertIn("[x] go for a walk", bod.did_task(state, NOW, ["walk"]))
+            self.assertEqual(bod.did_task(state, NOW, ["walk"]), "✅ go for a walk · 1 session to use")
             bod.start_focus(state, NOW, [length, "fix", "it"])
             self.assertEqual(state["focus"]["minutes"], int(length))
             self.assertEqual(self.left(state), 0)
@@ -1238,7 +1238,8 @@ class EarnedSessions(unittest.TestCase):
     def test_a_task_done_twice_earns_two(self):
         state = working()
         bod.did_task(state, NOW, ["clean"])
-        self.assertIn("[x] daily cleaning x2", bod.did_task(state, NOW, ["clean"]))
+        self.assertEqual(bod.did_task(state, NOW, ["clean"]), "✅ daily cleaning · 2 sessions to use")
+        self.assertIn("[x] daily cleaning x2", bod.checklist(state, NOW))
         self.assertEqual(self.left(state), 2)
 
     def test_the_freebie_counts_once_a_day(self):
@@ -1248,6 +1249,53 @@ class EarnedSessions(unittest.TestCase):
         self.assertEqual(self.left(state), 1)
         bod.did_task(state, NOW + timedelta(days=1), ["freebie"])
         self.assertEqual(self.left(state, NOW + timedelta(days=1)), 1)
+
+    def test_undo_takes_back_one_time_and_its_session(self):
+        state = earning(working(), sessions=2)
+        self.assertEqual(bod.undo_task(state, NOW, ["walk"]), "Removed go for a walk · 1 session to use")
+        bod.undo_task(state, NOW, ["walk"])
+        self.assertIn("isn't checked off", bod.undo_task(state, NOW, ["walk"]))
+        self.assertIn("Which one", bod.undo_task(state, NOW, ["nap"]))
+        self.assertEqual(self.left(state), 0)
+        self.assertNotIn("[x]", bod.checklist(state, NOW))
+
+    def test_a_used_session_cannot_be_undone(self):
+        state = earning(working())
+        bod.start_focus(state, NOW, ["5", "first"])
+        self.assertIn("Can't remove", bod.undo_task(state, NOW, ["walk"]))
+        self.assertEqual(self.left(state), 0)
+
+    def test_clear_unchecks_everything(self):
+        state = earning(working(), sessions=2)
+        bod.did_task(state, NOW, ["freebie"])
+        self.assertEqual(bod.clear_tasks(state, NOW), "Cleared · 0 sessions to use")
+        self.assertNotIn("[x]", bod.checklist(state, NOW))
+        # Nothing was used, so the freebie is still there to have.
+        bod.did_task(state, NOW, ["freebie"])
+        self.assertEqual(self.left(state), 1)
+
+    def test_clear_after_using_a_session_leaves_none_owed_and_none_free(self):
+        state = earning(working())
+        bod.start_focus(state, NOW, ["5", "first"])
+        bod.clear_tasks(state, NOW)
+        self.assertEqual(self.left(state), 0)
+        bod.did_task(state, NOW, ["clean"])
+        self.assertEqual(self.left(state), 1)
+
+    def test_clear_never_gives_a_second_freebie(self):
+        state = working()
+        bod.did_task(state, NOW, ["freebie"])
+        bod.start_focus(state, NOW, ["5", "first"])
+        for _ in range(2):
+            self.assertIn("freebie sesh stays checked", bod.clear_tasks(state, NOW))
+            self.assertIn("already had", bod.did_task(state, NOW, ["freebie"]))
+            self.assertEqual(self.left(state), 0)
+
+    def test_the_view_carries_the_checklist(self):
+        tasks = bod.view(earning(working(), sessions=2), NOW)["tasks"]
+        self.assertEqual(tasks["left"], 2)
+        self.assertIn({"name": "walk", "label": "go for a walk", "times": 2}, tasks["rows"])
+        self.assertIn({"name": "clean", "label": "daily cleaning", "times": 0}, tasks["rows"])
 
     def test_everything_resets_the_next_day(self):
         state = earning(working(), sessions=3)
@@ -1280,7 +1328,8 @@ class EarnedSessions(unittest.TestCase):
         self.write_tasks('{" Long  Walk ": "go for a long walk"}')
         for args in (["long", "walk"], ["Long", "Walk"]):
             state = working()
-            self.assertIn("[x] go for a long walk · /bod did long walk", bod.did_task(state, NOW, args))
+            bod.did_task(state, NOW, args)
+            self.assertIn("[x] go for a long walk · /bod did long walk", bod.checklist(state, NOW))
             self.assertEqual(self.left(state), 1)
 
     def test_a_list_that_cannot_be_read_falls_back_to_the_default_one(self):

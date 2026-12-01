@@ -27,6 +27,8 @@ export type View = {
   merged?: { count: number; cap: number } | null
   /** Where the focus session stands: running, wrapping up, on the break after, or none running. */
   focus?: Focus | null
+  /** Today's tasks that earn focus sessions, for the `/bod tasks` checklist. */
+  tasks?: Tasks | null
   /** Why prompts are refused: she's on a forced break, today's hours are past the hard cap, or no focus session is running. Null while they go through. */
   locked?: string | null
 }
@@ -46,6 +48,13 @@ export type Focus = {
   line: string | null
   /** The kind thing in the break's banner; null outside a break. */
   kindness?: string | null
+}
+
+/** Today's checklist: each task and how many times she's done it, and the sessions left to use. */
+export type Tasks = {
+  /** `name` is what she types after `/bod did`; `label` is the task itself. */
+  rows: { name: string; label: string; times: number }[]
+  left: number
 }
 
 /** What `bod.py tick` and each button print: the view, and what just happened. */
@@ -73,6 +82,6 @@ export type Form = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'bod': { view: View | null; now: number; form: Form | null }
+    'bod': { view: View | null; now: number; form: Form | null; taskNote: string | null }
   }
 }
