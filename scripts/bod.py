@@ -161,9 +161,10 @@ DEFAULT_TASKS = {
 ONCE_A_DAY = ("freebie",)
 # How long `/bod show break` keeps its preview of the break's banner up.
 PREVIEW_SECONDS = 20
-# How close to the end of wrap-up a session may claim the spoken countdown of
-# its last 10 seconds: a little early, so "10" is said on time.
-COUNTDOWN_CLAIM_SECONDS = 12
+# How close to the end of wrap-up a session may claim its spoken countdown,
+# which starts 25 seconds before the end: a little early, so "10" is said on
+# time. The same as COUNT_CLAIM_MS in hooks/register.tsx.
+COUNTDOWN_CLAIM_SECONDS = 27
 # A forced break she starts on purpose (/bod out), to go for a walk or some
 # other activity: no prompts for this many minutes, and only an emergency,
 # which she has to put into words, ends it early.

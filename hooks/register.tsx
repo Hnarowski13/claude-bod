@@ -47,10 +47,13 @@ const FOCUS_WORDS = {
   'last-minute': { voice: FOCUS_VOICE, text: 'One minute left to wrap up' },
   break: { voice: 'Daniel', text: 'Time to take your break. Have a nice break, take a deep breath, and give yourself a hug' },
 } as const
-// Samantha counts down this many seconds at the end of wrap-up. Who does it
-// is settled a little before, so the first number is on time.
+// Samantha counts down from this number at the end of wrap-up. She takes about
+// 2 seconds to say each one, and they queue, so they're set further apart than
+// that: the count starts 25 seconds before the end and is over when wrap-up is.
+// Who does it is settled a little before, so the first number is on time.
 const COUNT_FROM = 10
-const COUNT_CLAIM_MS = 12_000
+const COUNT_STEP_MS = 2500
+const COUNT_CLAIM_MS = COUNT_FROM * COUNT_STEP_MS + 2000
 // What plays instead when the words can't be spoken (the voice isn't installed, say).
 const FOCUS_SOUNDS = {
   'wrap-up': '/System/Library/Sounds/Sosumi.aiff',
@@ -442,7 +445,7 @@ async function colorBackground($: EngineInterface, isBreak: boolean) {
 const isOnBreak = (focus: Focus | null | undefined, at: number) =>
   (focus?.phase === 'break' || focus?.phase === 'out') && focus.ends !== null && focus.ends > at
 
-// Counts down the last seconds of wrap-up out loud, each number set for its
+// Counts down the end of wrap-up out loud, each number set for its
 // own moment. Every session gets here; bod.py lets one of them count.
 async function countDown($: EngineInterface, ends: number) {
   if (!(await bod($, 'countdown'))?.countdown) {
@@ -451,10 +454,10 @@ async function countDown($: EngineInterface, ends: number) {
 
   const at = await $.clock.now()
 
-  for (let left = Math.min(COUNT_FROM, Math.floor((ends - at) / 1000)); left > 0; left -= 1) {
+  for (let left = Math.min(COUNT_FROM, Math.floor((ends - at) / COUNT_STEP_MS)); left > 0; left -= 1) {
     const number = String(left)
 
-    $.clock.after(Math.max(0, ends - left * 1000 - at), () => void $.audio.speak(number, { voice: FOCUS_VOICE }).catch(() => undefined))
+    $.clock.after(Math.max(0, ends - left * COUNT_STEP_MS - at), () => void $.audio.speak(number, { voice: FOCUS_VOICE }).catch(() => undefined))
   }
 
   // Straight to the break's words, not up to 5 seconds later.
