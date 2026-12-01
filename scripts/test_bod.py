@@ -1276,8 +1276,15 @@ class EarnedSessions(unittest.TestCase):
         self.assertIn("[ ] read a book · /bod did read", said)
         self.assertNotIn("walk", said)
 
+    def test_capitals_and_extra_spaces_in_her_list_still_match(self):
+        self.write_tasks('{" Long  Walk ": "go for a long walk"}')
+        for args in (["long", "walk"], ["Long", "Walk"]):
+            state = working()
+            self.assertIn("[x] go for a long walk · /bod did long walk", bod.did_task(state, NOW, args))
+            self.assertEqual(self.left(state), 1)
+
     def test_a_list_that_cannot_be_read_falls_back_to_the_default_one(self):
-        for broken in ("{oops", "[]", "{}", '{"walk": 3}'):
+        for broken in ("{oops", "[]", "{}", '{"walk": 3}', '{" ": "nothing"}'):
             self.write_tasks(broken)
             self.assertEqual(bod.load_tasks(), bod.DEFAULT_TASKS)
 

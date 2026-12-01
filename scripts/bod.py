@@ -503,6 +503,11 @@ def focus_lock_text(phase, ends):
     return None
 
 
+def task_name(words):
+    """A task's name from its words, lowercase, so capitals and extra spaces never stop a match."""
+    return " ".join(words).lower()
+
+
 def load_tasks():
     """Her own list of tasks, or DEFAULT_TASKS when there isn't one or it can't
     be read: a typo in the file must never leave her nothing to earn with."""
@@ -511,7 +516,10 @@ def load_tasks():
             tasks = json.load(fh)
     except (OSError, ValueError):
         return DEFAULT_TASKS
-    is_usable = isinstance(tasks, dict) and tasks and all(isinstance(label, str) for label in tasks.values())
+    if not isinstance(tasks, dict):
+        return DEFAULT_TASKS
+    tasks = {task_name(name.split()): label for name, label in tasks.items()}
+    is_usable = tasks and all(name and isinstance(label, str) for name, label in tasks.items())
     return tasks if is_usable else DEFAULT_TASKS
 
 
@@ -546,7 +554,7 @@ def did_task(state, now, args):
     """`/bod did <task>`: checks a task off, which earns a focus session.
     Returns what to tell her."""
     tasks = load_tasks()
-    task = " ".join(args).lower()
+    task = task_name(args)
     if task not in tasks:
         return f"What did you do? Pick one: /bod did {'|'.join(tasks)}\n{checklist(state, now)}"
     earned = earned_today(state, now)
