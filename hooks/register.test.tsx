@@ -38,6 +38,9 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     // Everything said out loud, with its voice, in order; and whether saying it fails.
     spoken: [] as string[],
     isMute: false,
+    // The clips the mod played itself, and whether the wrap-up music is playing now.
+    clips: [] as unknown[],
+    isMusicOn: false,
     // Her answer to the desk question (null: it's closed, or can't be shown), and every question asked.
     answer: "Yes, I'm at my desk" as string | null,
     asked: [] as string[],
@@ -148,6 +151,16 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     world.spoken.push(`${e.voice}: ${e.text}`)
 
     return { value: { via: 'system' } }
+  })
+  // A loop plays until it's stopped, as the engine's does.
+  on('audio.play', async (_$, e, next) => {
+    world.clips.push(e.clip)
+    world.isMusicOn = true
+
+    await new Promise<void>(resolve => next.signal.addEventListener('abort', () => resolve()))
+    world.isMusicOn = false
+
+    return { value: undefined }
   })
   on('process.run', (_$, e) => {
     const [program, script, command] = e.argv
@@ -1226,6 +1239,49 @@ test('Samantha counts down the last 10 seconds of wrap-up, one number a second',
 
   expect(world.spoken).toHaveLength(10)
   expect(world.commands.filter(command => command === 'countdown')).toHaveLength(1)
+})
+
+test('the session that says to wrap up loops the elevator music until wrap-up ends', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 300_000, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  world.focusSound = 'wrap-up'
+  await $.session.start(SESSION)
+  await clock.advance(290_000)
+
+  expect(world.clips).toEqual([{ asset: 'sounds/wrap-up.wav' }])
+  expect(world.isMusicOn).toBe(true)
+
+  await clock.advance(11_000)
+
+  expect(world.isMusicOn).toBe(false)
+  expect(world.clips).toHaveLength(1)
+})
+
+test('a forced break stops the elevator music', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 300_000, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  world.focusSound = 'wrap-up'
+  await $.session.start(SESSION)
+  await clock.advance(5_000)
+
+  expect(world.isMusicOn).toBe(true)
+
+  await $.command.run(BOD('out 30 go for a walk'))
+  await clock.advance(6_000)
+
+  expect(world.isMusicOn).toBe(false)
+})
+
+test('a session that did not say to wrap up plays no elevator music', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 300_000, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  await $.session.start(SESSION)
+  await clock.advance(60_000)
+
+  expect(world.clips).toEqual([])
 })
 
 test('a session that is not the one counting stays quiet', async ($, on) => {
