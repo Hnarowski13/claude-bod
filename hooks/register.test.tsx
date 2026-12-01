@@ -225,6 +225,12 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       return ok('')
     }
 
+    if (command === 'did' || command === 'tasks') {
+      world.commands.push(e.argv.slice(2).join(' '))
+
+      return ok("Today's tasks:\n[x] go for a walk\n")
+    }
+
     if (command === 'recall' || command === 'log') {
       world.commands.push(e.argv.slice(2).join(' '))
 
@@ -1135,6 +1141,17 @@ test('/bod focus starts a session through bod.py, and the status line leads with
   await clock.advance(1000)
 
   expect(world.status).toMatch(/^🎯 59:59 left: fix the sorting bug/)
+})
+
+test('/bod did and /bod tasks go to bod.py and show its checklist', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  for (const args of ['did walk', 'tasks']) {
+    expect((await $.command.run(BOD(args))).text).toContain('[x] go for a walk')
+    expect(world.commands).toContain(args)
+  }
 })
 
 test('a focus session only starts once she says she is at her desk', async ($, on) => {

@@ -920,6 +920,12 @@ def focusing(state, started=NOW, minutes=60, goal="fix the sorting bug"):
     return state
 
 
+def earning(state, sessions=1, at=NOW):
+    """`state` with that many focus sessions earned and not used."""
+    state["earned"] = {"date": at.date().isoformat(), "done": {"walk": sessions}, "used": 0}
+    return state
+
+
 class HardCap(unittest.TestCase):
     def test_under_the_cap_prompts_go_through(self):
         self.assertIsNone(bod.view(focusing(working()), NOW, worked=timedelta(hours=7, minutes=59))["locked"])
@@ -1005,7 +1011,7 @@ class Focus(unittest.TestCase):
         self.assertIn("/bod focus", shown["locked"])
 
     def test_start_with_minutes_and_a_goal(self):
-        state = working()
+        state = earning(working())
         said = bod.start_focus(state, NOW, ["30", "fix", "the", "sorting", "bug"])
         self.assertIn("30 minutes", said)
         self.assertIn("10:30 am", said)
@@ -1015,7 +1021,8 @@ class Focus(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "s.json")
             for state, args, said in (
-                (working(), ["30", "fix", "it"], ""),
+                (earning(working()), ["30", "fix", "it"], ""),
+                (working(), ["30", "fix", "it"], "Earn this session first"),
                 (working(), ["30"], "What do you want to get done"),
                 (focusing(working(), started=NOW - minutes(10)), ["30", "fix", "it"], "already running"),
             ):
@@ -1024,6 +1031,7 @@ class Focus(unittest.TestCase):
                         mock.patch.object(bod, "save_state") as save, \
                         mock.patch.object(bod, "STATE_PATH", path), \
                         mock.patch.object(bod, "focus_phase", lambda s, _now, real=bod.focus_phase: real(s, NOW)), \
+                        mock.patch.object(bod, "earned_today", lambda s, _now, real=bod.earned_today: real(s, NOW)), \
                         contextlib.redirect_stdout(out):
                     bod.focus_check(args)
                 save.assert_not_called()
@@ -1031,7 +1039,7 @@ class Focus(unittest.TestCase):
                 self.assertEqual(bool(out.getvalue()), bool(said))
 
     def test_sixty_minutes_when_no_length_is_given(self):
-        state = working()
+        state = earning(working())
         bod.start_focus(state, NOW, ["write", "tests"])
         self.assertEqual(state["focus"]["minutes"], 60)
 
@@ -1043,7 +1051,7 @@ class Focus(unittest.TestCase):
 
     def test_short_sessions_of_five_ten_twenty_and_twenty_five_minutes(self):
         for length in (5, 10, 20, 25):
-            state = working()
+            state = earning(working())
             bod.start_focus(state, NOW, [str(length), "quick", "thing"])
             self.assertEqual(state["focus"]["minutes"], length)
 
@@ -1054,13 +1062,13 @@ class Focus(unittest.TestCase):
 
     def test_no_new_session_while_one_runs_wraps_up_or_breaks(self):
         for ago in (10, 62, 70):
-            state = focusing(working(), started=NOW - minutes(ago))
+            state = earning(focusing(working(), started=NOW - minutes(ago)))
             before = dict(state["focus"])
             bod.start_focus(state, NOW, ["30", "something", "else"])
             self.assertEqual(state["focus"], before)
 
     def test_a_new_session_once_the_break_is_over(self):
-        state = focusing(working(), started=NOW - minutes(75))
+        state = earning(focusing(working(), started=NOW - minutes(75)))
         bod.start_focus(state, NOW, ["15", "next", "thing"])
         self.assertEqual(state["focus"]["goal"], "next thing")
 
@@ -1099,7 +1107,7 @@ class Focus(unittest.TestCase):
         self.assertFalse(bod.claim_countdown(working(), NOW))
 
     def test_a_new_session_rings_again(self):
-        state = focusing(working(), started=NOW - minutes(75))
+        state = earning(focusing(working(), started=NOW - minutes(75)))
         bod.focus_sound(state, NOW - minutes(14))
         bod.start_focus(state, NOW, ["5", "next", "thing"])
         self.assertEqual(bod.focus_sound(state, NOW + minutes(5)), "wrap-up")
@@ -1144,7 +1152,7 @@ class ForcedBreak(unittest.TestCase):
             self.assertIsNone(state.get("out"))
 
     def test_it_cannot_be_changed_or_swapped_for_a_focus_session(self):
-        state = self.on_one(working())
+        state = self.on_one(earning(working()))
         before = dict(state["out"])
         self.assertIn("forced break", bod.go_out(state, NOW + minutes(1), ["10", "nap"]))
         self.assertIn("forced break", bod.start_focus(state, NOW + minutes(1), ["30", "fix", "it"]))
@@ -1184,6 +1192,92 @@ class ForcedBreak(unittest.TestCase):
             state = focusing(working())
             state["out"] = broken
             self.assertIsNone(bod.view(state, NOW)["locked"])
+
+
+class EarnedSessions(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        patch = mock.patch.object(bod, "TASKS_PATH", os.path.join(self.folder, "tasks.json"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def left(self, state, now=NOW):
+        return bod.sessions_left(bod.earned_today(state, now))
+
+    def write_tasks(self, text):
+        with open(bod.TASKS_PATH, "w") as fh:
+            fh.write(text)
+
+    def test_with_nothing_done_no_session_starts_and_the_checklist_shows(self):
+        state = working()
+        said = bod.start_focus(state, NOW, ["30", "fix", "it"])
+        self.assertIn("Earn this session first", said)
+        self.assertIn("[ ] go for a walk · /bod did walk", said)
+        self.assertIsNone(state.get("focus"))
+
+    def test_one_task_earns_one_session_of_any_length(self):
+        for length in ("5", "90"):
+            state = working()
+            self.assertIn("[x] go for a walk", bod.did_task(state, NOW, ["walk"]))
+            bod.start_focus(state, NOW, [length, "fix", "it"])
+            self.assertEqual(state["focus"]["minutes"], int(length))
+            self.assertEqual(self.left(state), 0)
+
+    def test_a_used_session_has_to_be_earned_again(self):
+        state = earning(working())
+        bod.start_focus(state, NOW, ["5", "first"])
+        self.assertIn("Earn this session first", bod.start_focus(state, NOW + minutes(20), ["5", "second"]))
+        self.assertEqual(state["focus"]["goal"], "first")
+
+    def test_a_session_that_does_not_start_costs_nothing(self):
+        state = earning(working())
+        bod.start_focus(state, NOW, ["40", "wrong", "length"])
+        bod.start_focus(state, NOW, ["30"])
+        self.assertEqual(self.left(state), 1)
+
+    def test_a_task_done_twice_earns_two(self):
+        state = working()
+        bod.did_task(state, NOW, ["clean"])
+        self.assertIn("[x] daily cleaning x2", bod.did_task(state, NOW, ["clean"]))
+        self.assertEqual(self.left(state), 2)
+
+    def test_the_freebie_counts_once_a_day(self):
+        state = working()
+        bod.did_task(state, NOW, ["freebie"])
+        self.assertIn("already had", bod.did_task(state, NOW, ["freebie"]))
+        self.assertEqual(self.left(state), 1)
+        bod.did_task(state, NOW + timedelta(days=1), ["freebie"])
+        self.assertEqual(self.left(state, NOW + timedelta(days=1)), 1)
+
+    def test_everything_resets_the_next_day(self):
+        state = earning(working(), sessions=3)
+        tomorrow = NOW + timedelta(days=1)
+        self.assertEqual(self.left(state, tomorrow), 0)
+        self.assertNotIn("[x]", bod.checklist(state, tomorrow))
+
+    def test_an_unknown_task_earns_nothing(self):
+        for args in ([], ["nap"]):
+            state = working()
+            self.assertIn("What did you do?", bod.did_task(state, NOW, args))
+            self.assertEqual(self.left(state), 0)
+
+    def test_her_own_list_replaces_the_default_one(self):
+        self.write_tasks('{"read": "read a book"}')
+        said = bod.checklist(working(), NOW)
+        self.assertIn("[ ] read a book · /bod did read", said)
+        self.assertNotIn("walk", said)
+
+    def test_a_list_that_cannot_be_read_falls_back_to_the_default_one(self):
+        for broken in ("{oops", "[]", "{}", '{"walk": 3}'):
+            self.write_tasks(broken)
+            self.assertEqual(bod.load_tasks(), bod.DEFAULT_TASKS)
+
+    def test_it_survives_being_away_and_the_state_file(self):
+        state = earning(working())
+        self.assertEqual(bod.fresh_state(NOW, state)["earned"], state["earned"])
+        with mock.patch.object(bod, "STATE_PATH", os.path.join(self.folder, "s.json")):
+            bod.save_state(state)
+            self.assertEqual(bod.load_state()["earned"], state["earned"])
 
 
 class FocusLog(unittest.TestCase):
@@ -1238,7 +1332,7 @@ class FocusLog(unittest.TestCase):
         self.assertNotIn("recall", state["focus"])
 
     def test_a_new_session_moves_the_last_one_into_the_history(self):
-        state = focusing(working(), started=NOW - minutes(80))
+        state = earning(focusing(working(), started=NOW - minutes(80)))
         bod.note_prompt(state, NOW - minutes(70), "first thing")
         finished = state["focus"]
         bod.start_focus(state, NOW, ["30", "next", "thing"])

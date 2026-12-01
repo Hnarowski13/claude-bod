@@ -353,7 +353,7 @@ const NOT_YET = 'Not yet'
 // starts the session. Only a yes starts it. `/bod focus desk 60 <goal>` says
 // so up front: the way in if the question can't be shown, since with no
 // session every prompt is refused. Nothing is asked when no session could
-// start anyway (one is running, it's the break, there's no goal).
+// start anyway (one is running, it's the break, there's no goal, none is earned).
 async function startFocus($: EngineInterface, args: string[]): Promise<string> {
   const saidDesk = args[0] === 'desk' && /^\d+$/.test(args[1] ?? '')
   const rest = saidDesk ? args.slice(1) : args
@@ -1006,8 +1006,8 @@ export const register: Register = on => {
 
     await $.command.register({
       name: 'bod',
-      description: 'Start a focus session (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
-      argumentHint: '[focus 5|10|15|20|25|30|45|60|75|90 <goal>] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
+      description: 'Check off a task to earn a focus session (did <task>, tasks for the list), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
+      argumentHint: '[tasks] [did <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
     })
 
     $.clock.every(POLL_MS, () => void bod($, 'tick'))
@@ -1049,6 +1049,12 @@ export const register: Register = on => {
     // `/bod recall <what she remembers>` and `/bod log`: the focus session's
     // log, after saying what it worked on from memory or straight away.
     if (setting === 'recall' || setting === 'log') {
+      return { text: await settings($, args) }
+    }
+
+    // `/bod did walk` checks a task off to earn a focus session, and
+    // `/bod tasks` is today's checklist.
+    if (setting === 'did' || setting === 'tasks') {
       return { text: await settings($, args) }
     }
 
