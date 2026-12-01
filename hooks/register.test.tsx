@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import type { Focus, Nudge } from '../types'
+import type { Focus, Nudge, Tasks } from '../types'
 import { bandRoom, cardTextRows, fitter, prBar, wrappedRows } from './register'
 
 const BAND = {
@@ -46,6 +46,8 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     // Her answer to the desk question (null: it's closed, or can't be shown), and every question asked.
     answer: "Yes, I'm at my desk" as string | null,
     asked: [] as string[],
+    // Today's checklist, as bod.py would print it; null leaves it out.
+    tasks: null as Tasks | null,
     // Why bod.py says a focus session can't start; '' when it can.
     focusRefusal: '',
     // Whether bod.py lets this session count down the end of wrap-up.
@@ -225,8 +227,23 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       return ok('')
     }
 
+    if (command === 'undo' || (command === 'tasks' && e.argv[3] === 'clear')) {
+      world.commands.push(e.argv.slice(2).join(' '))
+
+      if (world.tasks) {
+        world.tasks = { rows: world.tasks.rows.map(row => ({ ...row, times: 0 })), left: 0 }
+      }
+
+      return ok(command === 'undo' ? 'Removed go for a walk · 0 sessions to use\n' : 'Cleared · 0 sessions to use\n')
+    }
+
     if (command === 'did' || command === 'tasks') {
       world.commands.push(e.argv.slice(2).join(' '))
+
+      if (command === 'did' && world.tasks) {
+        const { rows, left } = world.tasks
+        world.tasks = { rows: rows.map(row => (row.name === e.argv[3] ? { ...row, times: row.times + 1 } : row)), left: left + 1 }
+      }
 
       if (command === 'did' && world.focus) {
         world.focus = { ...world.focus, earned: (world.focus.earned ?? 0) + 1 }
@@ -303,7 +320,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     }
 
     return ok(
-      JSON.stringify({ now: clock.now(), nudge: world.nudge, stop: null, next: world.next, paused: world.paused, worked: world.worked, merged: world.merged, focus: world.focus, locked: world.locked, skips: world.skips, ...said })
+      JSON.stringify({ now: clock.now(), nudge: world.nudge, stop: null, next: world.next, paused: world.paused, worked: world.worked, merged: world.merged, focus: world.focus, tasks: world.tasks, locked: world.locked, skips: world.skips, ...said })
     )
   })
 
@@ -1156,6 +1173,61 @@ test('/bod did and /bod tasks go to bod.py and show its checklist', async ($, on
     expect((await $.command.run(BOD(args))).text).toContain('[x] go for a walk')
     expect(world.commands).toContain(args)
   }
+})
+
+const CHECKLIST = { ...FORM, requestId: 'bod-tasks' } as const
+
+test('/bod tasks opens a checklist where a task can be checked off, again, removed and cleared', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.isWide = true
+  world.tasks = { rows: [{ name: 'walk', label: 'go for a walk', times: 0 }, { name: 'long walk', label: 'go for a long walk', times: 0 }], left: 0 }
+  await $.session.start(SESSION)
+
+  expect((await $.command.run(BOD('tasks'))).text).toContain("Today's tasks")
+  await clock.advance(300)
+  expect(world.opens[1]).toMatchObject({ id: 'bod-tasks', focus: true })
+
+  const ui = await $.ui.mount(CHECKLIST)
+  const walk = async () => (await ui.find({ type: 'Button', key: 'did:walk' }))?.text
+
+  expect(await walk()).toBe('[ ] go for a walk')
+  expect(await ui.find({ type: 'Button', key: 'undo:walk' })).toBeUndefined()
+
+  await ui.press({ key: 'did:walk' })
+  expect(await walk()).toBe('[x] go for a walk')
+  expect(await ui.find({ text: /^1 session to use$/ })).toBeDefined()
+
+  await ui.press({ key: 'did:walk' })
+  expect(await walk()).toBe('[x] go for a walk x2')
+  expect(await ui.find({ text: /^2 sessions to use$/ })).toBeDefined()
+
+  await ui.press({ key: 'undo:walk' })
+  expect(await walk()).toBe('[ ] go for a walk')
+  expect(await ui.find({ text: /^Removed go for a walk/ })).toBeDefined()
+
+  await ui.press({ key: 'did:long walk' })
+  await ui.press({ key: 'clear' })
+  expect((await ui.find({ type: 'Button', key: 'did:long walk' }))?.text).toBe('[ ] go for a long walk')
+  expect(world.commands).toEqual(expect.arrayContaining(['did walk', 'undo walk', 'did long walk', 'tasks clear']))
+
+  await ui.press({ key: 'close' })
+  expect(world.isPanelOpen).toBe(false)
+  await ui.unmount()
+})
+
+test('/bod undo and /bod tasks clear work without the checklist, and /bod tasks is text where it cannot be drawn', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.tasks = { rows: [{ name: 'walk', label: 'go for a walk', times: 1 }], left: 1 }
+  await $.session.start(SESSION)
+
+  expect((await $.command.run(BOD('tasks'))).text).toContain('[x] go for a walk')
+  expect(world.isPanelOpen).toBe(false)
+
+  expect((await $.command.run(BOD('undo walk'))).text).toContain('Removed go for a walk')
+  expect((await $.command.run(BOD('tasks clear'))).text).toContain('Cleared')
+  expect(world.opens).toHaveLength(1)
 })
 
 test('with no session running, the status line says how many are earned, or where to earn one', async ($, on) => {

@@ -80,6 +80,8 @@ const PROMPT_ROWS = 3
 const view = atom({ plugin: 'bod', key: 'view' } as const, null)
 const now = atom({ plugin: 'bod', key: 'now' } as const, 0)
 const form = atom({ plugin: 'bod', key: 'form' } as const, null)
+// What the last press in the `/bod tasks` checklist did, in bod.py's words.
+const taskNote = atom({ plugin: 'bod', key: 'taskNote' } as const, null)
 
 type Command = 'tick' | 'now' | 'kindnow' | 'go' | 'swap' | 'done' | 'snooze' | 'beep' | 'countdown'
 type Press = { go: () => void; swap: () => void; done: () => void; snooze: () => void }
@@ -476,9 +478,9 @@ async function bod($: EngineInterface, command: Command): Promise<Reply | null> 
       return null
     }
 
-    const { nudge, stop, next = null, paused = false, worked = null, skips = 0, merged = null, focus = null, ...rest } = JSON.parse(stdout) as Reply
+    const { nudge, stop, next = null, paused = false, worked = null, skips = 0, merged = null, focus = null, tasks = null, ...rest } = JSON.parse(stdout) as Reply
 
-    await show($, withPreview({ nudge, stop, next, paused, worked, skips, merged, focus }, rest.now), rest.now)
+    await show($, withPreview({ nudge, stop, next, paused, worked, skips, merged, focus, tasks }, rest.now), rest.now)
 
     // A focus session just hit wrap-up or its break, and bod.py picked this session to ring.
     if (rest.sound) {
@@ -491,7 +493,7 @@ async function bod($: EngineInterface, command: Command): Promise<Reply | null> 
       void playWrapUpMusic($)
     }
 
-    return { nudge, stop, next, paused, worked, skips, merged, focus, ...rest }
+    return { nudge, stop, next, paused, worked, skips, merged, focus, tasks, ...rest }
   } catch {
     return null
   }
@@ -579,6 +581,51 @@ async function saveConfig($: EngineInterface) {
   $.ui.log(pairs.length === 0 ? 'Nothing changed.' : await settings($, pairs))
   await update($, form, () => null)
   await $.ui.close({ id: CONFIG })
+}
+
+// `/bod tasks`: today's checklist in a small pane above the prompt. Each
+// press is saved straight away, so there's nothing to Save at the end.
+const TASKS = 'bod-tasks'
+
+async function openTasks($: EngineInterface): Promise<string> {
+  const tasks = (await bod($, 'tick'))?.tasks ?? null
+
+  if (tasks === null) {
+    return settings($, ['tasks'])
+  }
+
+  await update($, taskNote, () => null)
+
+  // The rows, then: sessions to use, the note, the buttons and the keys, with space between.
+  const pane = { id: TASKS, title: "Today's tasks", focus: true, closeOnEscape: true, holdToasts: true, rows: tasks.rows.length + 7 } as const
+  const opened = await $.ui.open(pane)
+
+  if (opened.isPlaced) {
+    // As in openConfig: the keys only reach the pane once this command is done.
+    $.clock.after(FOCUS_RETRY_MS, () => void $.ui.open(pane))
+
+    return "Today's tasks: each one you do earns a focus session (Esc to close)."
+  }
+
+  await $.ui.close({ id: TASKS })
+
+  return settings($, ['tasks'])
+}
+
+// Runs one task command (`did walk`, `undo walk`, `tasks clear`), then a tick
+// so the checklist and the status line show it straight away.
+async function changeTasks($: EngineInterface, args: string[]): Promise<string> {
+  const said = await settings($, args)
+
+  await bod($, 'tick')
+
+  return said
+}
+
+async function pressTask($: EngineInterface, args: string[]) {
+  const said = await changeTasks($, args)
+
+  await update($, taskNote, () => said)
 }
 
 // Why this session may not send prompts right now, or null when it may. Too
@@ -1013,8 +1060,8 @@ export const register: Register = on => {
 
     await $.command.register({
       name: 'bod',
-      description: 'Check off a task to earn a focus session (did <task>, tasks for the list), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
-      argumentHint: '[tasks] [did <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
+      description: 'Check off a task to earn a focus session (tasks for the list, or did <task>; undo <task> takes it back), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
+      argumentHint: '[tasks] [tasks clear] [did <task>] [undo <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
     })
 
     $.clock.every(POLL_MS, () => void bod($, 'tick'))
@@ -1059,15 +1106,14 @@ export const register: Register = on => {
       return { text: await settings($, args) }
     }
 
-    // `/bod did walk` checks a task off to earn a focus session, and
-    // `/bod tasks` is today's checklist.
-    if (setting === 'did' || setting === 'tasks') {
-      const said = await settings($, args)
+    // `/bod tasks` opens today's checklist. `/bod did walk`, `/bod undo walk`
+    // and `/bod tasks clear` change it without opening it.
+    if (setting === 'tasks' && args.length === 1) {
+      return { text: await openTasks($) }
+    }
 
-      // Puts the new count in the status line straight away.
-      await bod($, 'tick')
-
-      return { text: said }
+    if (setting === 'did' || setting === 'undo' || setting === 'tasks') {
+      return { text: await changeTasks($, args) }
     }
 
     // `/bod out 30 go for a walk`: bod.py starts the forced break (or ends it,
@@ -1189,6 +1235,37 @@ export const register: Register = on => {
           <Button key="cancel" label="Cancel" hotkey="c" onPress={() => void $.ui.close({ id: CONFIG })} />
         </Box>
         <Text dimColor>↑↓ pick a setting · enter changes it · s saves · esc cancels</Text>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: TASKS }, async ($, e, next) => {
+    const tasks = (await read($, view))?.tasks ?? null
+
+    if (tasks === null) {
+      return next(e)
+    }
+
+    const note = await read($, taskNote)
+    const { Box, Button, Text } = $.ui.resolve(e)
+
+    return (
+      <Box flexDirection="column" paddingX={1}>
+        <Text bold>{`${tasks.left} ${tasks.left === 1 ? 'session' : 'sessions'} to use`}</Text>
+        {tasks.rows.map(({ name, label, times }, index) => (
+          <Box key={name} gap={2}>
+            <Button key={`did:${name}`} plain autoFocus={index === 0 ? true : undefined} onPress={() => void pressTask($, ['did', name])}>
+              {`${times > 0 ? '[x]' : '[ ]'} ${label}${times > 1 ? ` x${times}` : ''}`}
+            </Button>
+            {times > 0 ? <Button key={`undo:${name}`} plain dimColor label="remove" onPress={() => void pressTask($, ['undo', name])} /> : null}
+          </Box>
+        ))}
+        <Text dimColor>{note ?? ' '}</Text>
+        <Box gap={1} marginTop={1}>
+          <Button key="clear" label="Clear all" hotkey="c" onPress={() => void pressTask($, ['tasks', 'clear'])} />
+          <Button key="close" label="Close" hotkey="x" onPress={() => void $.ui.close({ id: TASKS })} />
+        </Box>
+        <Text dimColor>↑↓ pick · enter on a task = did it, on remove = take one back · c clears all · esc closes</Text>
       </Box>
     )
   })

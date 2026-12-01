@@ -72,6 +72,10 @@ Entry points:
   bod.py did <task>
                   `/bod did walk`: checks a task off, which earns one focus
                   session of any length. Doing it again earns another.
+  bod.py undo <task>
+                  `/bod undo walk`: takes one back, and the session it earned.
+  bod.py tasks clear
+                  `/bod tasks clear`: unchecks everything.
   bod.py out 10 | 15 | 20 | 30 | 45 | 60 | 90 | 120 <what she's off to do>
                   Starts a forced break: every prompt is refused, in every
                   session, until its minutes are up.
@@ -551,27 +555,78 @@ def checklist(state, now):
     return "\n".join(lines)
 
 
+def to_use(earned):
+    """2 sessions to use."""
+    left = sessions_left(earned)
+    return f"{left} {'session' if left == 1 else 'sessions'} to use"
+
+
 def did_task(state, now, args):
     """`/bod did <task>`: checks a task off, which earns a focus session.
     Returns what to tell her."""
     tasks = load_tasks()
     task = task_name(args)
     if task not in tasks:
-        return f"What did you do? Pick one: /bod did {'|'.join(tasks)}\n{checklist(state, now)}"
+        return f"What did you do? Pick one: /bod did {'|'.join(tasks)}"
     earned = earned_today(state, now)
     times = earned["done"].get(task, 0)
     if times and task in ONCE_A_DAY:
-        return f"You've already had today's {tasks[task]}. Pick something else:\n{checklist(state, now)}"
+        return f"You've already had today's {tasks[task]}."
     state["earned"] = {**earned, "done": {**earned["done"], task: times + 1}}
-    return f"✅ {tasks[task]}: that's one focus session earned.\n{checklist(state, now)}"
+    return f"✅ {tasks[task]} · {to_use(state['earned'])}"
+
+
+def undo_task(state, now, args):
+    """`/bod undo <task>`: takes back one time she did a task, and the session
+    it earned. Once every session is used there's none to take back."""
+    tasks = load_tasks()
+    task = task_name(args)
+    if task not in tasks:
+        return f"Which one should be removed? Pick one: /bod undo {'|'.join(tasks)}"
+    earned = earned_today(state, now)
+    times = earned["done"].get(task, 0)
+    if not times:
+        return f"{tasks[task]} isn't checked off today."
+    if sessions_left(earned) < 1:
+        return f"Can't remove {tasks[task]}: you've used every session you earned."
+    state["earned"] = {**earned, "done": {**earned["done"], task: times - 1}}
+    return f"Removed {tasks[task]} · {to_use(state['earned'])}"
+
+
+def clear_tasks(state, now):
+    """`/bod tasks clear`: unchecks everything, so there are no sessions left to
+    use. Once she's used a session today, a once-a-day task stays checked:
+    otherwise clearing would hand her the freebie again."""
+    earned = earned_today(state, now)
+    kept = {task: times for task, times in earned["done"].items()
+            if times and task in ONCE_A_DAY and earned["used"]}
+    state["earned"] = {**earned, "done": kept, "used": sum(kept.values())}
+    if kept:
+        tasks = load_tasks()
+        labels = ", ".join(tasks.get(task, task) for task in kept)
+        return f"Cleared, but {labels} stays checked because you've used a session today · {to_use(state['earned'])}"
+    return f"Cleared · {to_use(state['earned'])}"
+
+
+def task_rows(state, now):
+    """Today's tasks as the mod's checklist draws them."""
+    done = earned_today(state, now)["done"]
+    return [{"name": task, "label": label, "times": done.get(task, 0)} for task, label in load_tasks().items()]
 
 
 def task_command(mode, args):
-    """`bod.py tasks` and `bod.py did <task>`."""
+    """`bod.py tasks`, `tasks clear`, `did <task>` and `undo <task>`."""
     now = datetime.now().astimezone()
     with locked():
         state = load_state() or fresh_state(now)
-        said = did_task(state, now, args) if mode == "did" else checklist(state, now)
+        if mode == "did":
+            said = did_task(state, now, args)
+        elif mode == "undo":
+            said = undo_task(state, now, args)
+        elif args == ["clear"]:
+            said = clear_tasks(state, now)
+        else:
+            said = checklist(state, now)
         save_state(state)
     print(said)
 
@@ -1163,6 +1218,7 @@ def view(state, now, settings=None, worked=None, merged=None):
     "skips" is how many times she's said "not now" today;
     "merged" is today's merged PRs against the daily cap, when they were counted;
     "focus" is where the focus session stands (its phase, when that ends, its goal) and how many she's earned and not used;
+    "tasks" is today's checklist and how many sessions it has left to use;
     "locked" is why prompts are refused: she's on a forced break, today's hours
     are past the hard cap, or no focus session is running. None while they may
     go through. A forced break stands in for the focus session, and no nudge
@@ -1205,6 +1261,7 @@ def view(state, now, settings=None, worked=None, merged=None):
                   "kindness": break_kindness(state, phase),
                   "earned": sessions_left(earned_today(state, now)),
                   "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
+        "tasks": {"rows": task_rows(state, now), "left": sessions_left(earned_today(state, now))},
         "locked": out_lock or cap_lock or focus_lock_text(phase, phase_ends),
     }
 
@@ -1365,7 +1422,7 @@ def info(settings):
         f"- Daily cap: {DAILY_CAP_HOURS} hours, then prompts are refused until midnight",
         (f"- Focus sessions: prompts only go through during one, then {WRAP_UP_MINUTES} minutes to wrap up "
          f"and a {FOCUS_BREAK_MINUTES} minute break · {FOCUS_HOW}"),
-        "- Tasks: each one you do earns a focus session of any length, until midnight · /bod tasks for today's list · /bod did <task>",
+        "- Tasks: each one you do earns a focus session of any length, until midnight · /bod tasks to check them off, remove one or clear them all · /bod did <task> · /bod undo <task>",
         f"- Forced break: no prompts in any Claude until it's over, unless there's an emergency · {OUT_HOW}",
         "- Focus log: every prompt in a session is kept · /bod log for today's · /bod recall <in your own words> to test your memory first",
         f"- Take a break after {STRETCH_LIMIT_MINUTES} minutes without one (/work-check)",
@@ -1536,7 +1593,7 @@ if __name__ == "__main__":
         choose(sys.argv[1:])
     elif mode == "focus":
         focus(sys.argv[2:])
-    elif mode in ("tasks", "did"):
+    elif mode in ("tasks", "did", "undo"):
         task_command(mode, sys.argv[2:])
     elif mode == "out":
         out(sys.argv[2:])
