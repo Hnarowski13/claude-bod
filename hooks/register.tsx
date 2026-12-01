@@ -318,6 +318,11 @@ let phase: Phase | null = null
 let dueAsked: number | null = null
 // The end of wrap-up this session already asked to count down to.
 let countdownAsked: number | null = null
+// Whether this session is drawn in a terminal of its own, whose background
+// can change. A `claude -p` isn't: it would color the Claude that started it.
+let hasTerminal = false
+// Whether the terminal's background is the break's color now.
+let isBreakColored = false
 // Stops the wrap-up music, while this session is the one playing it.
 let wrapUpMusic: AbortController | null = null
 
@@ -414,6 +419,24 @@ function stopWrapUpMusic(focus: Focus | null | undefined, at: number) {
     wrapUpMusic = null
   }
 }
+
+// Colors the terminal's background for the break, or puts its own color back
+// (scripts/break-background.py). Only a change runs the script.
+async function colorBackground($: EngineInterface, isBreak: boolean) {
+  if (!hasTerminal || isBreak === isBreakColored) {
+    return
+  }
+
+  isBreakColored = isBreak
+
+  const background = `${$.plugin.root}/scripts/break-background.py`
+
+  await $.process.run(['python3', background, isBreak ? 'on' : 'off'], { timeoutMs: 5000 }).catch(() => undefined)
+}
+
+// A focus session's break, a forced one, or the preview of one, until its time is up.
+const isOnBreak = (focus: Focus | null | undefined, at: number) =>
+  (focus?.phase === 'break' || focus?.phase === 'out') && focus.ends !== null && focus.ends > at
 
 // Counts down the last seconds of wrap-up out loud, each number set for its
 // own moment. Every session gets here; bod.py lets one of them count.
@@ -662,6 +685,8 @@ async function second($: EngineInterface) {
   const focus = shown?.focus
 
   stopWrapUpMusic(focus, at)
+  // Not awaited: the countdowns below stay on time.
+  void colorBackground($, isOnBreak(focus, at))
 
   if (focus?.phase === 'wrap-up' && focus.ends !== null && focus.ends > at && focus.ends - at <= COUNT_CLAIM_MS && countdownAsked !== focus.ends) {
     countdownAsked = focus.ends
@@ -966,6 +991,7 @@ export const register: Register = on => {
     const started = await next(e)
 
     script = `${$.plugin.root}/scripts/bod.py`
+    hasTerminal = e.isInteractive && e.surface === 'terminal'
     phase = null
     // Nice to have: the box still sizes itself without it.
     bandFit.restore(await $.store.get(ROOMS_KEY).catch(() => null))
@@ -989,6 +1015,14 @@ export const register: Register = on => {
 
     return started
   })
+
+  // A Claude closed on the break gives its terminal's own color back. After a
+  // /clear it's still open, and the next second colors it again.
+  on('session.end', async ($, e, next) => {
+    await colorBackground($, false)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   // Watches this session's own tool calls for its phase. Only reads them:
   // whatever happens here, the call goes on.

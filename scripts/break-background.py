@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Turn this Claude's terminal background purple for a break, and back.
+
+    break-background.py on    the break's color
+    break-background.py off   the terminal's own color again
+
+Claude Code's hooks have no terminal of their own (/dev/tty doesn't open), so
+this walks up to the first parent process that has one, the `claude` itself,
+and writes the color change there. With no terminal to find, it does nothing.
+"""
+import os
+import subprocess
+import sys
+
+# Dark, so a dark theme's text and the banner's green stay readable on it.
+BREAK_COLOR = "#3d1a5c"
+# The standard terminal codes to set the background (OSC 11) and to go back
+# to the terminal's own (OSC 111).
+CODES = {"on": f"\033]11;{BREAK_COLOR}\a", "off": "\033]111\a"}
+
+
+def parent_terminal(pid):
+    """The terminal of `pid` or its nearest parent that has one
+    ("/dev/ttys001"), or None."""
+    while pid > 1:
+        found = subprocess.run(["ps", "-o", "tty=,ppid=", "-p", str(pid)], capture_output=True, text=True)
+        fields = found.stdout.split()
+        if len(fields) != 2:
+            return None
+        tty, parent = fields
+        # A process with no terminal shows as "??" on macOS, "?" on Linux.
+        if not tty.startswith("?"):
+            return f"/dev/{tty}"
+        pid = int(parent)
+    return None
+
+
+def main(args):
+    if len(args) != 1 or args[0] not in CODES:
+        sys.exit("usage: break-background.py on|off")
+    terminal = parent_terminal(os.getpid())
+    if terminal is None:
+        return
+    # A terminal that has just closed can't be written to, and needs no color.
+    try:
+        with open(terminal, "w") as out:
+            out.write(CODES[args[0]])
+    except OSError:
+        return
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
