@@ -1269,17 +1269,17 @@ test("when the session's time is up, the band says to wrap up and repeats the go
   expect((await $.prompt.submit(PROMPT)).drop).toBeUndefined()
 })
 
-test('Samantha counts down the last 10 seconds of wrap-up, one number a second', async ($, on) => {
+test('Samantha counts down from 10 over the last 25 seconds of wrap-up', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
-  world.focus = { phase: 'wrap-up', ends: START + 20_500, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  world.focus = { phase: 'wrap-up', ends: START + 35_500, goal: 'fix the sorting bug', line: "⏰ Time's up." }
   await $.session.start(SESSION)
 
   await clock.advance(10_000)
   expect(world.spoken).toEqual([])
 
   for (let left = 10; left > 0; left -= 1) {
-    await clock.advance(left === 10 ? 500 : 1000)
+    await clock.advance(left === 10 ? 500 : 2500)
     expect(world.spoken.at(-1)).toBe(`Samantha: ${left}`)
   }
 
