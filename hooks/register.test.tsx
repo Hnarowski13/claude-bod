@@ -225,6 +225,16 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       return ok('')
     }
 
+    if (command === 'did' || command === 'tasks') {
+      world.commands.push(e.argv.slice(2).join(' '))
+
+      if (command === 'did' && world.focus) {
+        world.focus = { ...world.focus, earned: (world.focus.earned ?? 0) + 1 }
+      }
+
+      return ok("Today's tasks:\n[x] go for a walk\n")
+    }
+
     if (command === 'recall' || command === 'log') {
       world.commands.push(e.argv.slice(2).join(' '))
 
@@ -1137,6 +1147,35 @@ test('/bod focus starts a session through bod.py, and the status line leads with
   expect(world.status).toMatch(/^🎯 59:59 left: fix the sorting bug/)
 })
 
+test('/bod did and /bod tasks go to bod.py and show its checklist', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  for (const args of ['did walk', 'tasks']) {
+    expect((await $.command.run(BOD(args))).text).toContain('[x] go for a walk')
+    expect(world.commands).toContain(args)
+  }
+})
+
+test('with no session running, the status line says how many are earned, or where to earn one', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'none', ends: null, goal: null, earned: 0, line: null }
+  await $.session.start(SESSION)
+
+  expect(world.status).toMatch(/^🎯 earn a focus session: \/bod tasks/)
+
+  // Straight away, without waiting for the next poll.
+  await $.command.run(BOD('did walk'))
+
+  expect(world.status).toMatch(/^🎯 1 session earned: \/bod focus/)
+
+  await $.command.run(BOD('did walk'))
+
+  expect(world.status).toMatch(/^🎯 2 sessions earned: \/bod focus/)
+})
+
 test('a focus session only starts once she says she is at her desk', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
@@ -1209,7 +1248,7 @@ test('with no focus session running, prompts are refused but /bod still goes thr
 
   await clock.advance(1000)
 
-  expect(world.status).toMatch(/^🎯 no focus session: \/bod focus/)
+  expect(world.status).toMatch(/^🎯 earn a focus session: \/bod tasks/)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
 

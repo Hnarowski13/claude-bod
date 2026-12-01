@@ -61,12 +61,17 @@ Entry points:
                   `snooze` is the button itself).
   bod.py focus [5 | 10 | 15 | 20 | 25 | 30 | 45 | 60 | 75 | 90] <what she wants to get done>
                   Starts a focus session (60 minutes when no length is
-                  given). Prompts only go through while one runs; when its
+                  given), which uses up one task she's done today. Prompts only go through while one runs; when its
                   time is up she gets a few minutes to wrap up, then a break.
   bod.py focus-check <the same>
                   Says why `focus` wouldn't start a session, or nothing when
                   it would. The mod runs it before asking if she's at her
                   desk. Changes nothing.
+  bod.py tasks    `/bod tasks`: today's checklist of things that earn focus
+                  sessions, and how many sessions she has to use.
+  bod.py did <task>
+                  `/bod did walk`: checks a task off, which earns one focus
+                  session of any length. Doing it again earns another.
   bod.py out 10 | 15 | 20 | 30 | 45 | 60 | 90 | 120 <what she's off to do>
                   Starts a forced break: every prompt is refused, in every
                   session, until its minutes are up.
@@ -142,6 +147,18 @@ WRAP_UP_MINUTES = 5
 # A sound this long before wrap-up ends, so the break doesn't catch her mid-sentence.
 LAST_MINUTE_SECONDS = 60
 FOCUS_BREAK_MINUTES = 10
+# What earns focus sessions, as {what she types after `/bod did`: the task}.
+# Each one done earns a session of any length, and all of it resets at
+# midnight. Her own list, when there is one, is in TASKS_PATH.
+DEFAULT_TASKS = {
+    "clean": "daily cleaning",
+    "walk": "go for a walk",
+    "guitar": "play guitar",
+    "journal": "journal",
+    "freebie": "freebie sesh",
+}
+# The tasks that only count once a day; the rest can be done again and again.
+ONCE_A_DAY = ("freebie",)
 # How long `/bod show break` keeps its preview of the break's banner up.
 PREVIEW_SECONDS = 20
 # How close to the end of wrap-up a session may claim the spoken countdown of
@@ -161,6 +178,8 @@ LOG_MAX_PROMPTS = 100
 STATE_PATH = os.environ.get("BOD_STATE") or os.path.expanduser("~/.claude/bod-state.json")
 # Her choices, kept apart from the state so a reset never loses them.
 SETTINGS_PATH = os.environ.get("BOD_SETTINGS") or os.path.expanduser("~/.claude/bod-settings.json")
+# Her own tasks, in place of DEFAULT_TASKS. Kept out of the code because the repo is public.
+TASKS_PATH = os.environ.get("BOD_TASKS") or os.path.expanduser("~/.claude/bod-tasks.json")
 # Every finished focus session, one JSON line each: goal, prompts, what she recalled.
 HISTORY_PATH = os.environ.get("BOD_HISTORY") or os.path.expanduser("~/.claude/bod-focus-history.jsonl")
 
@@ -317,6 +336,8 @@ def load_state():
         state["merged"] = raw.get("merged") or None
         # {"started", "minutes", "goal"}: the last focus session she started.
         state["focus"] = raw.get("focus") or None
+        # {"date", "done": {task: times}, "used"}: the tasks done that day, and the sessions they've paid for.
+        state["earned"] = raw.get("earned") or None
         # {"ends", "activity"}: the last forced break she started.
         state["out"] = raw.get("out") or None
         return state
@@ -338,6 +359,8 @@ def fresh_state(now, state=None):
     fresh["merged"] = state["merged"] if state else None
     # A focus session runs on the clock, not on prompts: a break doesn't end it.
     fresh["focus"] = state["focus"] if state else None
+    # The walk that earned a session is time away too: it has to still count.
+    fresh["earned"] = state.get("earned") if state else None
     # So does a forced break, which is all about being away.
     fresh["out"] = state.get("out") if state else None
     return fresh
@@ -359,6 +382,7 @@ def save_state(state):
     raw["worked"] = state["worked"]
     raw["merged"] = state.get("merged")
     raw["focus"] = state.get("focus")
+    raw["earned"] = state.get("earned")
     raw["out"] = state.get("out")
     tmp = STATE_PATH + ".tmp"
     with open(tmp, "w") as fh:
@@ -473,10 +497,82 @@ def break_kindness(state, phase):
 def focus_lock_text(phase, ends):
     """Why a prompt is refused for want of a focus session, or None when it may go through."""
     if phase == "none":
-        return f"No focus session running. Start one on purpose: {FOCUS_HOW}."
+        return f"No focus session running. Earn one first (/bod tasks), then start it on purpose: {FOCUS_HOW}."
     if phase == "break":
         return f"Focus session over: take your break. The next one can start at {time_of_day(ends)}."
     return None
+
+
+def task_name(words):
+    """A task's name from its words, lowercase, so capitals and extra spaces never stop a match."""
+    return " ".join(words).lower()
+
+
+def load_tasks():
+    """Her own list of tasks, or DEFAULT_TASKS when there isn't one or it can't
+    be read: a typo in the file must never leave her nothing to earn with."""
+    try:
+        with open(TASKS_PATH) as fh:
+            tasks = json.load(fh)
+    except (OSError, ValueError):
+        return DEFAULT_TASKS
+    if not isinstance(tasks, dict):
+        return DEFAULT_TASKS
+    tasks = {task_name(name.split()): label for name, label in tasks.items()}
+    is_usable = tasks and all(name and isinstance(label, str) for name, label in tasks.items())
+    return tasks if is_usable else DEFAULT_TASKS
+
+
+def earned_today(state, now):
+    """The tasks done today and the sessions they've paid for. Starts empty each day."""
+    today_date = now.date().isoformat()
+    earned = state.get("earned")
+    if earned and earned["date"] == today_date:
+        return earned
+    return {"date": today_date, "done": {}, "used": 0}
+
+
+def sessions_left(earned):
+    """How many focus sessions she's earned and not used yet."""
+    return sum(earned["done"].values()) - earned["used"]
+
+
+def checklist(state, now):
+    """`/bod tasks`: today's tasks, the done ones checked off, and the sessions left to use."""
+    earned = earned_today(state, now)
+    lines = ["Today's tasks (each one earns a focus session, as long as you like):"]
+    for task, label in load_tasks().items():
+        times = earned["done"].get(task, 0)
+        box = "[x]" if times else "[ ]"
+        again = f" x{times}" if times > 1 else ""
+        lines.append(f"{box} {label}{again} · /bod did {task}")
+    lines.append(f"Focus sessions to use: {sessions_left(earned)}")
+    return "\n".join(lines)
+
+
+def did_task(state, now, args):
+    """`/bod did <task>`: checks a task off, which earns a focus session.
+    Returns what to tell her."""
+    tasks = load_tasks()
+    task = task_name(args)
+    if task not in tasks:
+        return f"What did you do? Pick one: /bod did {'|'.join(tasks)}\n{checklist(state, now)}"
+    earned = earned_today(state, now)
+    times = earned["done"].get(task, 0)
+    if times and task in ONCE_A_DAY:
+        return f"You've already had today's {tasks[task]}. Pick something else:\n{checklist(state, now)}"
+    state["earned"] = {**earned, "done": {**earned["done"], task: times + 1}}
+    return f"✅ {tasks[task]}: that's one focus session earned.\n{checklist(state, now)}"
+
+
+def task_command(mode, args):
+    """`bod.py tasks` and `bod.py did <task>`."""
+    now = datetime.now().astimezone()
+    with locked():
+        state = load_state() or fresh_state(now)
+        said = did_task(state, now, args) if mode == "did" else checklist(state, now)
+        save_state(state)
+    print(said)
 
 
 OUT_HOW = (
@@ -538,7 +634,8 @@ def out(args):
 
 def start_focus(state, now, args):
     """`/bod focus [minutes] <goal>`: starts a focus session when none is
-    running and the break after the last one is over. Returns what to tell her."""
+    running, the break after the last one is over, and she's done a task to
+    earn it. Returns what to tell her."""
     if out_ends(state, now):
         return out_text(state, out_ends(state, now))
     phase, ends = focus_phase(state, now)
@@ -559,6 +656,11 @@ def start_focus(state, now, args):
     if not goal:
         return f"What do you want to get done this session? Say it after the minutes: {FOCUS_HOW}."
 
+    earned = earned_today(state, now)
+    if sessions_left(earned) < 1:
+        return f"Earn this session first: do one of these, then check it off.\n{checklist(state, now)}"
+
+    state["earned"] = {**earned, "used": earned["used"] + 1}
     state["focus"] = {"started": now.isoformat(), "minutes": minutes, "goal": goal}
     work_ends = now + timedelta(minutes=minutes)
     return (f"🎯 Focus session started: {minutes} minutes for \"{goal}\". "
@@ -1059,7 +1161,7 @@ def view(state, now, settings=None, worked=None, merged=None):
     "worked" is how many seconds she's worked today, when it was counted;
     "skips" is how many times she's said "not now" today;
     "merged" is today's merged PRs against the daily cap, when they were counted;
-    "focus" is where the focus session stands (its phase, when that ends, its goal);
+    "focus" is where the focus session stands (its phase, when that ends, its goal) and how many she's earned and not used;
     "locked" is why prompts are refused: she's on a forced break, today's hours
     are past the hard cap, or no focus session is running. None while they may
     go through. A forced break stands in for the focus session, and no nudge
@@ -1100,6 +1202,7 @@ def view(state, now, settings=None, worked=None, merged=None):
                  {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
                   "minutes": state["focus"]["minutes"] if phase != "none" else None,
                   "kindness": break_kindness(state, phase),
+                  "earned": sessions_left(earned_today(state, now)),
                   "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
         "locked": out_lock or cap_lock or focus_lock_text(phase, phase_ends),
     }
@@ -1261,6 +1364,7 @@ def info(settings):
         f"- Daily cap: {DAILY_CAP_HOURS} hours, then prompts are refused until midnight",
         (f"- Focus sessions: prompts only go through during one, then {WRAP_UP_MINUTES} minutes to wrap up "
          f"and a {FOCUS_BREAK_MINUTES} minute break · {FOCUS_HOW}"),
+        "- Tasks: each one you do earns a focus session of any length, until midnight · /bod tasks for today's list · /bod did <task>",
         f"- Forced break: no prompts in any Claude until it's over, unless there's an emergency · {OUT_HOW}",
         "- Focus log: every prompt in a session is kept · /bod log for today's · /bod recall <in your own words> to test your memory first",
         f"- Take a break after {STRETCH_LIMIT_MINUTES} minutes without one (/work-check)",
@@ -1431,6 +1535,8 @@ if __name__ == "__main__":
         choose(sys.argv[1:])
     elif mode == "focus":
         focus(sys.argv[2:])
+    elif mode in ("tasks", "did"):
+        task_command(mode, sys.argv[2:])
     elif mode == "out":
         out(sys.argv[2:])
     elif mode == "focus-check":

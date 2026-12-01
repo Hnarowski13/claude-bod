@@ -12,6 +12,7 @@ Looks after the person at the keyboard while Claude Code runs. Works in every pr
 - **Stop for the day**: past 8 hours of Claude time today, a "stop for the day" line stays up in the band and every session refuses prompts until midnight. The hours are a rough count from every project's transcripts; if they can't be counted, nothing is refused.
 - **At your desk?**: `/bod focus` asks if you're at your desk, and the session only starts on a yes. `/bod focus desk <minutes> <goal>` starts it without the question.
 - **Wrap-up music**: elevator music plays quietly through a focus session's wrap-up and stops when the break starts. Only one Claude plays it.
+- **Earned sessions**: each focus session has to be earned by doing something else first: cleaning, a walk, guitar, journaling, or the one freebie a day. `/bod tasks` shows today's checklist and `/bod did walk` checks one off. Each task you do earns one session of any length, doing one again (except the freebie) earns another, and it all resets at midnight.
 - **Break banner**: the break after a focus session puts up a big banner with something kind to do and the time left (one line where it doesn't fit, or while a nudge is up). No new nudge goes up during that break, and one put off with "not now" waits until it's over.
 - **Break background**: the terminal's background turns dark purple in every open Claude during a break (a forced one too), and goes back to its own color when the break ends or that Claude closes. `/bod show break` previews it. The purple is made for a dark theme.
 - **Forced break**: `/bod out 30 go for a walk` refuses every prompt in every Claude until it's over. Work a Claude has already started carries on. Only an emergency ends it early: `/bod out emergency <what happened>`.
@@ -65,6 +66,8 @@ claude plugin install bod@bod
 
 - Timers, the daily cap and the check-in's fixes (`FOG_FIXES`): constants at the top of `scripts/bod.py`.
 - Claude cap: `/bod claudes <n>`, or its default in `DEFAULT_SETTINGS` in `scripts/bod.py`.
+
+- Tasks that earn focus sessions: your own list goes in `~/.claude/bod-tasks.json`, as `{"walk": "go for a walk"}` (what you type after `/bod did`, then the task). Without that file it's `DEFAULT_TASKS` in `scripts/bod.py`. A task called `freebie` counts once a day.
 
 ## Trying and testing
 
