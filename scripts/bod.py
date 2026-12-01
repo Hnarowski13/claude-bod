@@ -1153,7 +1153,7 @@ def view(state, now, settings=None, worked=None, merged=None):
     "worked" is how many seconds she's worked today, when it was counted;
     "skips" is how many times she's said "not now" today;
     "merged" is today's merged PRs against the daily cap, when they were counted;
-    "focus" is where the focus session stands (its phase, when that ends, its goal);
+    "focus" is where the focus session stands (its phase, when that ends, its goal) and how many she's earned and not used;
     "locked" is why prompts are refused: she's on a forced break, today's hours
     are past the hard cap, or no focus session is running. None while they may
     go through. A forced break stands in for the focus session, and no nudge
@@ -1194,6 +1194,7 @@ def view(state, now, settings=None, worked=None, merged=None):
                  {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
                   "minutes": state["focus"]["minutes"] if phase != "none" else None,
                   "kindness": break_kindness(state, phase),
+                  "earned": sessions_left(earned_today(state, now)),
                   "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
         "locked": out_lock or cap_lock or focus_lock_text(phase, phase_ends),
     }

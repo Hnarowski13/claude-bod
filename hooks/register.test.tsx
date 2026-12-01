@@ -228,6 +228,10 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     if (command === 'did' || command === 'tasks') {
       world.commands.push(e.argv.slice(2).join(' '))
 
+      if (command === 'did' && world.focus) {
+        world.focus = { ...world.focus, earned: (world.focus.earned ?? 0) + 1 }
+      }
+
       return ok("Today's tasks:\n[x] go for a walk\n")
     }
 
@@ -1154,6 +1158,24 @@ test('/bod did and /bod tasks go to bod.py and show its checklist', async ($, on
   }
 })
 
+test('with no session running, the status line says how many are earned, or where to earn one', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'none', ends: null, goal: null, earned: 0, line: null }
+  await $.session.start(SESSION)
+
+  expect(world.status).toMatch(/^🎯 earn a focus session: \/bod tasks/)
+
+  // Straight away, without waiting for the next poll.
+  await $.command.run(BOD('did walk'))
+
+  expect(world.status).toMatch(/^🎯 1 session earned: \/bod focus/)
+
+  await $.command.run(BOD('did walk'))
+
+  expect(world.status).toMatch(/^🎯 2 sessions earned: \/bod focus/)
+})
+
 test('a focus session only starts once she says she is at her desk', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
@@ -1226,7 +1248,7 @@ test('with no focus session running, prompts are refused but /bod still goes thr
 
   await clock.advance(1000)
 
-  expect(world.status).toMatch(/^🎯 no focus session: \/bod focus/)
+  expect(world.status).toMatch(/^🎯 earn a focus session: \/bod tasks/)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
 

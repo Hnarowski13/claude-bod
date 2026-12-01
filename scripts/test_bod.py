@@ -1255,6 +1255,15 @@ class EarnedSessions(unittest.TestCase):
         self.assertEqual(self.left(state, tomorrow), 0)
         self.assertNotIn("[x]", bod.checklist(state, tomorrow))
 
+    def test_the_view_carries_the_sessions_left_for_the_status_line(self):
+        state = working()
+        self.assertEqual(bod.view(state, NOW)["focus"]["earned"], 0)
+        earning(state, sessions=2)
+        self.assertEqual(bod.view(state, NOW)["focus"]["earned"], 2)
+        bod.start_focus(state, NOW, ["5", "first"])
+        self.assertEqual(bod.view(state, NOW)["focus"]["earned"], 1)
+        self.assertEqual(bod.view(state, NOW + timedelta(days=1))["focus"]["earned"], 0)
+
     def test_an_unknown_task_earns_nothing(self):
         for args in ([], ["nap"]):
             state = working()

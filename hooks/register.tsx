@@ -177,6 +177,10 @@ const GOAL_COLUMNS = 40
 
 const shortGoal = (goal: string) => (goal.length > GOAL_COLUMNS ? `${goal.slice(0, GOAL_COLUMNS - 1)}…` : goal)
 
+// With no session running: how many she's earned, or where to earn one.
+const earnedPart = (earned = 0) =>
+  earned > 0 ? `🎯 ${earned} ${earned === 1 ? 'session' : 'sessions'} earned: /bod focus` : '🎯 earn a focus session: /bod tasks'
+
 // The focus session in the status line: time left and the goal while it
 // runs, then the wrap-up and the break counting down, or how to start one.
 export const focusPart = (focus: Focus | null | undefined, at: number) => {
@@ -185,7 +189,7 @@ export const focusPart = (focus: Focus | null | undefined, at: number) => {
   }
 
   if (focus.phase === 'none' || focus.ends === null) {
-    return '🎯 no focus session: /bod focus'
+    return earnedPart(focus.earned)
   }
 
   const left = timeLeft(focus.ends, at)
@@ -1055,7 +1059,12 @@ export const register: Register = on => {
     // `/bod did walk` checks a task off to earn a focus session, and
     // `/bod tasks` is today's checklist.
     if (setting === 'did' || setting === 'tasks') {
-      return { text: await settings($, args) }
+      const said = await settings($, args)
+
+      // Puts the new count in the status line straight away.
+      await bod($, 'tick')
+
+      return { text: said }
     }
 
     // `/bod out 30 go for a walk`: bod.py starts the forced break (or ends it,
