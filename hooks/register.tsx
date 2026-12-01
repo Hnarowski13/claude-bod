@@ -1088,6 +1088,12 @@ export const register: Register = on => {
 
   on('command.run', { command: 'bod' }, async ($, e) => {
     const args = (e.args ?? '').trim().split(/\s+/).filter(Boolean)
+
+    // `/bod task` is easy to type for `/bod tasks`, so it means the same.
+    if (args[0] === 'task') {
+      args[0] = 'tasks'
+    }
+
     const [setting] = args
     const kindNow = setting === 'kind' && args[1] === 'now'
     const moveNow = setting === 'now' || (setting === 'move' && args[1] === 'now')

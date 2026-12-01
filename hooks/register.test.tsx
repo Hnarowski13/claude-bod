@@ -1230,6 +1230,20 @@ test('/bod undo and /bod tasks clear work without the checklist, and /bod tasks 
   expect(world.opens).toHaveLength(1)
 })
 
+test('/bod task means /bod tasks, clear included', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.isWide = true
+  world.tasks = { rows: [{ name: 'walk', label: 'go for a walk', times: 1 }], left: 1 }
+  await $.session.start(SESSION)
+
+  expect((await $.command.run(BOD('task'))).text).toContain("Today's tasks")
+  expect(world.opens[0]).toMatchObject({ id: 'bod-tasks' })
+
+  expect((await $.command.run(BOD('task clear'))).text).toContain('Cleared')
+  expect(world.commands).toContain('tasks clear')
+})
+
 test('with no session running, the status line says how many are earned, or where to earn one', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
