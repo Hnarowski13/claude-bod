@@ -38,6 +38,8 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     // Everything said out loud, with its voice, in order; and whether saying it fails.
     spoken: [] as string[],
     isMute: false,
+    // Each change of the terminal's background the mod asked for, in order.
+    backgrounds: [] as string[],
     // The clips the mod played itself, and whether the wrap-up music is playing now.
     clips: [] as unknown[],
     isMusicOn: false,
@@ -86,6 +88,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
   mock.store(on)
 
   on('session.start', () => ({ cwd: '/repo' }))
+  on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   // What the engine draws when the mod has nothing to show: an empty band.
   on('ui.render', ($, e) => {
     const { Box } = $.ui.resolve(e)
@@ -175,6 +178,12 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     if (program === 'afplay') {
       world.sounds += 1
       world.played.push(e.argv[1] ?? '')
+
+      return ok('')
+    }
+
+    if (script?.endsWith('break-background.py')) {
+      world.backgrounds.push(command ?? '')
 
       return ok('')
     }
@@ -1293,6 +1302,79 @@ test('a session that is not the one counting stays quiet', async ($, on) => {
   await clock.advance(25_000)
 
   expect(world.spoken).toEqual([])
+})
+
+const BREAK: Focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.' }
+
+test("the terminal's background changes for the break, and back once it's over", async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+  await clock.advance(5_000)
+
+  expect(world.backgrounds).toEqual([])
+
+  world.focus = BREAK
+  await clock.advance(30_000)
+
+  expect(world.backgrounds).toEqual(['on'])
+
+  world.focus = null
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['on', 'off'])
+})
+
+test('a forced break changes the background too, until an emergency ends it', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  await $.command.run(BOD('out 30 go for a walk'))
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['on'])
+
+  await $.command.run(BOD('out emergency the site is down'))
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['on', 'off'])
+})
+
+test("/bod show break previews the background, then puts it back", async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  await $.command.run(BOD('show break'))
+  await clock.advance(2_000)
+
+  expect(world.backgrounds).toEqual(['on'])
+
+  await clock.advance(25_000)
+
+  expect(world.backgrounds).toEqual(['on', 'off'])
+})
+
+test('a Claude closed on the break puts the background back', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = BREAK
+  await $.session.start(SESSION)
+  await clock.advance(2_000)
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } })
+
+  expect(world.backgrounds).toEqual(['on', 'off'])
+})
+
+test('a session with no terminal of its own never changes the background', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = BREAK
+  await $.session.start({ ...SESSION, isInteractive: false })
+  await clock.advance(10_000)
+
+  expect(world.backgrounds).toEqual([])
 })
 
 test('the break counts down in the status line', async ($, on) => {
