@@ -25,6 +25,9 @@
 // (if she likes) to say what it worked on from memory with `/bod recall`,
 // then sees the log. `/bod log` shows today's sessions.
 //
+// After every 2 focus sessions without a forced break, the break asks (in the
+// Claude she last used) if it should be an hour instead of 10 minutes.
+//
 // It also caps how many Claudes are open at once (scripts/claude-limit.py):
 // a session past the cap has its prompts refused until an older one closes.
 //
@@ -466,13 +469,44 @@ async function countDown($: EngineInterface, ends: number) {
   $.clock.after(Math.max(0, ends - at), () => void bod($, 'tick'))
 }
 
-async function bod($: EngineInterface, command: Command): Promise<Reply | null> {
+// What the end of every second focus session asks, and its answers.
+const BODY_QUESTION = 'Are you having fun but your body needs you? Should this break be an hour instead of 10 minutes?'
+const LONGER = 'Yes, make it an hour'
+const NOT_LONGER = 'No, 10 minutes is good'
+
+// Asks if the break should be an hour. Only a yes makes it one, and then it's
+// a forced break. It's a question of its own, not drawn in the band, so it
+// doesn't need any room there.
+async function askAboutBody($: EngineInterface) {
+  const answer = await $.ui.ask(BODY_QUESTION, { options: [LONGER, NOT_LONGER], header: 'Body check' }).catch(() => null)
+
+  if (answer !== LONGER) {
+    return
+  }
+
+  $.ui.log(await settings($, ['longer']))
+  // Shows the forced break straight away.
+  await bod($, 'tick')
+}
+
+// The regular poll. A Claude she can answer in gives its id, so bod.py can
+// pick it to ask if the break should be an hour.
+async function poll($: EngineInterface) {
+  const sessionId = hasTerminal ? await $.session.id().catch(() => undefined) : undefined
+  const reply = await bod($, 'tick', sessionId)
+
+  if (reply?.bodyQuestion) {
+    await askAboutBody($)
+  }
+}
+
+async function bod($: EngineInterface, command: Command, sessionId?: string): Promise<Reply | null> {
   if (script === null) {
     return null
   }
 
   try {
-    const { exitCode, stdout } = await $.process.run(['python3', script, command], { timeoutMs: 10000 })
+    const { exitCode, stdout } = await $.process.run(['python3', script, command, ...(sessionId ? [sessionId] : [])], { timeoutMs: 10000 })
 
     if (exitCode !== 0) {
       return null
@@ -651,13 +685,16 @@ async function overLimit($: EngineInterface): Promise<string | null> {
 }
 
 // Adds a prompt that's going through to the focus session's log (bod.py keeps
-// it only while a session runs). A failure just leaves it out of the log.
+// it only while a session runs), with this Claude's id, so bod.py knows which
+// one she used last. A failure just leaves it out of the log.
 async function notePrompt($: EngineInterface, text: string) {
   if (script === null) {
     return
   }
 
-  await $.process.run(['python3', script, 'note'], { stdin: text, timeoutMs: 5000 }).catch(() => undefined)
+  const sessionId = await $.session.id().catch(() => undefined)
+
+  await $.process.run(['python3', script, 'note', ...(sessionId ? [sessionId] : [])], { stdin: text, timeoutMs: 5000 }).catch(() => undefined)
 }
 
 // `/bod show break`: the break's banner in this session only, for as long as
@@ -1064,7 +1101,7 @@ export const register: Register = on => {
       argumentHint: '[tasks] [tasks clear] [did <task>] [undo <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
     })
 
-    $.clock.every(POLL_MS, () => void bod($, 'tick'))
+    $.clock.every(POLL_MS, () => void poll($).catch(() => undefined))
     $.clock.every(1000, () => void second($).catch(() => undefined))
 
     return started

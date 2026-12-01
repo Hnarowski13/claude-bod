@@ -23,10 +23,13 @@ Entry points:
                   Records that she's working. While the bod mod is
                   showing nudges it does nothing else; without the mod it
                   hands Claude the nudges to pass on in its reply.
-  bod.py tick     What the mod (hooks/register.tsx) polls:
+  bod.py tick [session id]
+                  What the mod (hooks/register.tsx) polls:
                   puts the next nudge on show once one is due and prints
                   what the band above the prompt and the status line should
-                  show, as JSON, today's hours worked among it.
+                  show, as JSON, today's hours worked among it. Given the
+                  id of a Claude that can ask her things, it also says when
+                  that one should ask if the break should be an hour.
   bod.py go | swap | done | snooze | beep
                   The mod's buttons: start the exercise timer, trade the
                   exercise for a different one, finish the nudge, put it
@@ -81,8 +84,12 @@ Entry points:
                   session, until its minutes are up.
   bod.py out emergency <what happened>
                   The only way to end one early.
-  bod.py note     Run by the mod on every prompt that goes through, the
-                  prompt on stdin: adds it to the focus session's log.
+  bod.py longer   Her yes to a longer break: makes the focus session's break
+                  a forced one, an hour long from when it started.
+  bod.py note [session id]
+                  Run by the mod on every prompt that goes through, the
+                  prompt on stdin: adds it to the focus session's log, and
+                  keeps which Claude it was sent in.
   bod.py recall <what she remembers>
                   `/bod recall`: at the end of a session she says what it
                   worked on from memory (if she likes), then sees the log.
@@ -173,6 +180,14 @@ COUNTDOWN_CLAIM_SECONDS = 27
 # other activity: no prompts for this many minutes, and only an emergency,
 # which she has to put into words, ends it early.
 OUT_CHOICES = (10, 15, 20, 30, 45, 60, 90, 120)
+# After this many focus sessions without a forced break, the break asks if it
+# should be an hour instead (the mod asks; a yes runs `longer`, which makes it
+# a forced break). It's asked in the Claude she last sent a prompt in. If that
+# one hasn't asked this long into the break (it was closed, say), any open one asks.
+SESSIONS_PER_BODY_QUESTION = 2
+LONGER_BREAK_MINUTES = 60
+LONGER_BREAK_ACTIVITY = "take care of your body"
+BODY_QUESTION_WAIT_SECONDS = 30
 
 # Each focus session keeps a log of the prompts she sends during it. A long
 # prompt (a paste) is cut to its first LOG_PROMPT_CHARS characters, and a
@@ -345,6 +360,9 @@ def load_state():
         state["earned"] = raw.get("earned") or None
         # {"ends", "activity"}: the last forced break she started.
         state["out"] = raw.get("out") or None
+        # {"date", "count"}: the focus sessions started that day since the last
+        # forced break, or since she was last asked if the break should be longer.
+        state["unrested"] = raw.get("unrested") or None
         return state
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -368,6 +386,8 @@ def fresh_state(now, state=None):
     fresh["earned"] = state.get("earned") if state else None
     # So does a forced break, which is all about being away.
     fresh["out"] = state.get("out") if state else None
+    # The breaks between focus sessions aren't forced ones: the count carries on.
+    fresh["unrested"] = state.get("unrested") if state else None
     return fresh
 
 
@@ -389,6 +409,7 @@ def save_state(state):
     raw["focus"] = state.get("focus")
     raw["earned"] = state.get("earned")
     raw["out"] = state.get("out")
+    raw["unrested"] = state.get("unrested")
     tmp = STATE_PATH + ".tmp"
     with open(tmp, "w") as fh:
         json.dump(raw, fh)
@@ -675,17 +696,64 @@ def go_out(state, now, args):
     if not activity:
         return f"What are you off to do? Say it after the minutes: {OUT_HOW}."
     ends = now + timedelta(minutes=minutes)
-    state["out"] = {"ends": ends.isoformat(), "activity": activity}
+    force_break(state, ends, activity)
     return f"🚶 Forced break started: {minutes} minutes to {activity}. No prompts in any Claude until {time_of_day(ends)}. Enjoy!"
 
 
-def out(args):
+def longer_break(state, now):
+    """Her yes to a longer break: the focus session's break becomes a forced
+    one, LONGER_BREAK_MINUTES long from when it started. Returns what to tell her."""
+    if out_ends(state, now):
+        return out_text(state, out_ends(state, now))
+    phase, ends = focus_phase(state, now)
+    if phase != "break":
+        return (f"That break is already over. For an hour off now: "
+                f"/bod out {LONGER_BREAK_MINUTES} {LONGER_BREAK_ACTIVITY}")
+    longer_ends = ends + timedelta(minutes=LONGER_BREAK_MINUTES - FOCUS_BREAK_MINUTES)
+    force_break(state, longer_ends, LONGER_BREAK_ACTIVITY)
+    return f"🚶 Your break is now an hour. No prompts in any Claude until {time_of_day(longer_ends)}. Go {LONGER_BREAK_ACTIVITY} 💛"
+
+
+def force_break(state, ends, activity):
+    """Refuses prompts until `ends`, and starts the count to the next body question over."""
+    state["out"] = {"ends": ends.isoformat(), "activity": activity}
+    state["unrested"] = None
+
+
+def out(mode, args):
+    """`bod.py out` and `bod.py longer`."""
     now = datetime.now().astimezone()
     with locked():
         state = load_state() or fresh_state(now)
-        said = go_out(state, now, args)
+        said = longer_break(state, now) if mode == "longer" else go_out(state, now, args)
         save_state(state)
     print(said)
+
+
+def unrested_today(state, now):
+    """How many focus sessions she's started today since the last forced break
+    or the last time she was asked if the break should be longer."""
+    unrested = state.get("unrested")
+    return unrested["count"] if unrested and unrested["date"] == now.date().isoformat() else 0
+
+
+def claim_body_question(state, now, session_id):
+    """Whether the Claude asking is the one that asks her if the break should
+    be an hour: once a focus session's break starts, when it's been enough sessions.
+    One Claude gets a yes, and the count starts over."""
+    phase, ends = focus_phase(state, now)
+    if not session_id or phase != "break" or out_ends(state, now):
+        return False
+    # Not only today's: a session that runs past midnight still counts.
+    unrested = state.get("unrested")
+    if not unrested or unrested["count"] < SESSIONS_PER_BODY_QUESTION:
+        return False
+    on_break_for = now - (ends - timedelta(minutes=FOCUS_BREAK_MINUTES))
+    is_last_used = state["focus"].get("last_session") == session_id
+    if not is_last_used and on_break_for < timedelta(seconds=BODY_QUESTION_WAIT_SECONDS):
+        return False
+    state["unrested"] = None
+    return True
 
 
 def start_focus(state, now, args):
@@ -718,6 +786,7 @@ def start_focus(state, now, args):
 
     state["earned"] = {**earned, "used": earned["used"] + 1}
     state["focus"] = {"started": now.isoformat(), "minutes": minutes, "goal": goal}
+    state["unrested"] = {"date": now.date().isoformat(), "count": unrested_today(state, now) + 1}
     work_ends = now + timedelta(minutes=minutes)
     return (f"🎯 Focus session started: {minutes} minutes for \"{goal}\". "
             f"It ends at {time_of_day(work_ends)}, then you get {WRAP_UP_MINUTES} minutes to wrap up.")
@@ -808,12 +877,14 @@ def history():
     return sessions
 
 
-def note_prompt(state, now, text):
-    """Adds a prompt she sent to the running focus session's log. Only while
-    it's running or wrapping up; a long prompt is cut short."""
+def note_prompt(state, now, text, session_id=None):
+    """Adds a prompt she sent to the running focus session's log, and keeps
+    which Claude (`session_id`) it was sent in. Only while it's running or
+    wrapping up; a long prompt is cut short."""
     phase, _ = focus_phase(state, now)
     if phase not in ("working", "wrap-up"):
         return
+    state["focus"]["last_session"] = session_id
     text = " ".join(text.split())
     if not text:
         return
@@ -864,7 +935,7 @@ def focus_record(mode, args):
     with locked():
         state = load_state() or fresh_state(now)
         if mode == "note":
-            note_prompt(state, now, sys.stdin.read())
+            note_prompt(state, now, sys.stdin.read(), args[0] if args else None)
             said = None
         elif mode == "recall":
             said = recall(state, args)
@@ -1314,7 +1385,7 @@ def remember(key, value, now):
             save_state(latest)
 
 
-def mod(button):
+def mod(button, session_id=None):
     now = datetime.now().astimezone()
     with locked():
         state = load_state() or fresh_state(now)
@@ -1325,6 +1396,8 @@ def mod(button):
             sound = focus_sound(state, now)
             if sound:
                 said = {"sound": sound}
+            if claim_body_question(state, now, session_id):
+                said["bodyQuestion"] = True
         elif button == "countdown":
             said = {"countdown": claim_countdown(state, now)}
         elif button == "now":
@@ -1424,6 +1497,8 @@ def info(settings):
          f"and a {FOCUS_BREAK_MINUTES} minute break · {FOCUS_HOW}"),
         "- Tasks: each one you do earns a focus session of any length, until midnight · /bod tasks to check them off, remove one or clear them all · /bod did <task> · /bod undo <task>",
         f"- Forced break: no prompts in any Claude until it's over, unless there's an emergency · {OUT_HOW}",
+        (f"- Body question: after every {SESSIONS_PER_BODY_QUESTION} focus sessions without a forced break, "
+         f"Bod asks if the break should be {LONGER_BREAK_MINUTES} minutes instead of {FOCUS_BREAK_MINUTES}"),
         "- Focus log: every prompt in a session is kept · /bod log for today's · /bod recall <in your own words> to test your memory first",
         f"- Take a break after {STRETCH_LIMIT_MINUTES} minutes without one (/work-check)",
     ])
@@ -1588,15 +1663,15 @@ if __name__ == "__main__":
         except Exception:
             pass
     elif mode in ("tick", "now", "kindnow", "go", "swap", "done", "snooze", "beep", "countdown") and not (mode == "snooze" and sys.argv[2:]):
-        mod(mode)
+        mod(mode, sys.argv[2] if mode == "tick" and sys.argv[2:] else None)
     elif mode in ("level", "every", "kind", "claudes", "snooze", "move", "check", "music"):
         choose(sys.argv[1:])
     elif mode == "focus":
         focus(sys.argv[2:])
     elif mode in ("tasks", "did", "undo"):
         task_command(mode, sys.argv[2:])
-    elif mode == "out":
-        out(sys.argv[2:])
+    elif mode in ("out", "longer"):
+        out(mode, sys.argv[2:])
     elif mode == "focus-check":
         focus_check(sys.argv[2:])
     elif mode in ("note", "recall", "log"):
