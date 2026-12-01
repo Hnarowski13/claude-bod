@@ -68,6 +68,8 @@ export type Reply = View & {
   countdown?: boolean
   /** After tick: a focus session just reached wrap-up, its last minute or its break, and this session says so out loud. */
   sound?: 'wrap-up' | 'last-minute' | 'break'
+  /** After tick: this session is the one that asks her if the break should be an hour. */
+  bodyQuestion?: boolean
 }
 
 /** A setting `/bod config` shows a row for, as bod.py names it. */

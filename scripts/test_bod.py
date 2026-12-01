@@ -1194,6 +1194,87 @@ class ForcedBreak(unittest.TestCase):
             self.assertIsNone(bod.view(state, NOW)["locked"])
 
 
+class BodyQuestion(unittest.TestCase):
+    def on_break(self, sessions=2, last_session="mine"):
+        """A focus session whose break starts at NOW, the last of `sessions` in a row."""
+        state = focusing(working(), started=NOW - minutes(65))
+        state["focus"]["last_session"] = last_session
+        state["unrested"] = {"date": NOW.date().isoformat(), "count": sessions}
+        return state
+
+    def test_it_is_asked_once_when_the_second_session_ends(self):
+        state = self.on_break()
+        self.assertFalse(bod.claim_body_question(state, NOW - timedelta(seconds=1), "mine"))
+        self.assertTrue(bod.claim_body_question(state, NOW, "mine"))
+        self.assertFalse(bod.claim_body_question(state, NOW + minutes(1), "mine"))
+
+    def test_not_after_only_one_session(self):
+        self.assertFalse(bod.claim_body_question(self.on_break(sessions=1), NOW, "mine"))
+
+    def test_the_claude_she_last_used_asks_and_any_other_only_if_it_has_not(self):
+        state = self.on_break()
+        self.assertFalse(bod.claim_body_question(state, NOW + timedelta(seconds=29), "other"))
+        self.assertTrue(bod.claim_body_question(state, NOW + timedelta(seconds=30), "other"))
+        self.assertFalse(bod.claim_body_question(state, NOW + timedelta(seconds=30), "mine"))
+
+    def test_a_claude_that_cannot_ask_never_gets_it(self):
+        state = self.on_break(last_session=None)
+        self.assertFalse(bod.claim_body_question(state, NOW + minutes(1), None))
+        self.assertTrue(bod.claim_body_question(state, NOW + minutes(1), "other"))
+
+    def test_one_missed_is_asked_after_the_next_session(self):
+        state = earning(self.on_break())
+        bod.start_focus(state, NOW + minutes(10), ["5", "next"])
+        self.assertTrue(bod.claim_body_question(state, NOW + minutes(21), "other"))
+
+    def test_each_session_started_counts_and_a_new_day_starts_over(self):
+        state = earning(working(), sessions=2)
+        bod.start_focus(state, NOW, ["5", "first"])
+        bod.start_focus(state, NOW + minutes(20), ["5", "second"])
+        self.assertEqual(state["unrested"]["count"], 2)
+        self.assertEqual(bod.unrested_today(state, NOW + timedelta(days=1)), 0)
+
+    def test_a_forced_break_starts_the_count_over_and_nothing_is_asked_during_one(self):
+        state = self.on_break()
+        bod.go_out(state, NOW, ["60", "rest"])
+        self.assertIsNone(state["unrested"])
+        state["unrested"] = {"date": NOW.date().isoformat(), "count": 2}
+        self.assertFalse(bod.claim_body_question(state, NOW + minutes(1), "mine"))
+
+    def test_a_yes_makes_the_break_an_hour_from_when_it_started(self):
+        state = self.on_break()
+        self.assertIn("11:00 am", bod.longer_break(state, NOW + minutes(4)))
+        self.assertIsNotNone(bod.view(state, NOW + minutes(59))["locked"])
+        self.assertEqual(bod.view(state, NOW + minutes(59))["focus"]["phase"], "out")
+        self.assertIsNone(bod.out_ends(state, NOW + minutes(60)))
+        self.assertIsNone(state["unrested"])
+
+    def test_a_yes_once_the_break_is_over_locks_nothing(self):
+        state = self.on_break()
+        self.assertIn("already over", bod.longer_break(state, NOW + minutes(10)))
+        self.assertIsNone(state.get("out"))
+
+    def test_a_yes_never_changes_a_forced_break_already_on(self):
+        state = self.on_break()
+        bod.go_out(state, NOW, ["90", "hike"])
+        before = dict(state["out"])
+        self.assertIn("hike", bod.longer_break(state, NOW + minutes(1)))
+        self.assertEqual(state["out"], before)
+
+    def test_a_prompt_keeps_which_claude_it_was_sent_in(self):
+        state = focusing(working(), started=NOW - minutes(10))
+        bod.note_prompt(state, NOW, "fix it", "mine")
+        self.assertEqual(state["focus"]["last_session"], "mine")
+
+    def test_the_count_survives_being_away_and_the_state_file(self):
+        state = self.on_break()
+        self.assertEqual(bod.fresh_state(NOW, state)["unrested"], state["unrested"])
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(bod, "STATE_PATH", os.path.join(folder, "s.json")):
+            bod.save_state(state)
+            self.assertEqual(bod.load_state()["unrested"], state["unrested"])
+
+
 class EarnedSessions(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp()

@@ -48,6 +48,10 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     asked: [] as string[],
     // Today's checklist, as bod.py would print it; null leaves it out.
     tasks: null as Tasks | null,
+    // Whether bod.py's next answer to a tick that gives a session id is to ask
+    // if the break should be an hour (cleared once said), and the ids the ticks gave.
+    isBodyQuestionDue: false,
+    tickIds: [] as string[],
     // Why bod.py says a focus session can't start; '' when it can.
     focusRefusal: '',
     // Whether bod.py lets this session count down the end of wrap-up.
@@ -269,6 +273,13 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       return ok('Said.\n')
     }
 
+    if (command === 'longer') {
+      world.commands.push('longer')
+      world.focus = { phase: 'out', ends: clock.now() + 60 * 60 * 1000, goal: 'take care of your body', line: "🚶 You're on a forced break." }
+
+      return ok('🚶 Your break is now an hour.\n')
+    }
+
     if (command === 'focus-check') {
       return ok(world.focusRefusal)
     }
@@ -293,7 +304,13 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       world.due = null
     }
 
-    const said: { took?: number; beep?: boolean; countdown?: boolean; sound?: 'wrap-up' | 'last-minute' | 'break' } = {}
+    const tickId = command === 'tick' ? e.argv[3] : undefined
+
+    if (tickId !== undefined) {
+      world.tickIds.push(tickId)
+    }
+
+    const said: { bodyQuestion?: boolean; took?: number; beep?: boolean; countdown?: boolean; sound?: 'wrap-up' | 'last-minute' | 'break' } = {}
     const { nudge } = world
 
     if (command === 'swap' && nudge && nudge.kind === 'move' && nudge.started === null) {
@@ -317,6 +334,11 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     } else if (command === 'tick' && world.focusSound) {
       said.sound = world.focusSound
       world.focusSound = null
+    }
+
+    if (tickId !== undefined && world.isBodyQuestionDue) {
+      said.bodyQuestion = true
+      world.isBodyQuestionDue = false
     }
 
     return ok(
@@ -1307,6 +1329,43 @@ test('the desk question is not asked when no focus session can start', async ($,
   expect(world.asked).toEqual([])
   expect(world.spoken).toEqual([])
   expect(world.focus).toBeNull()
+})
+
+test('the break is made an hour only on a yes, and it is asked once', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  for (const answer of ['No, 10 minutes is good', 'maybe later', null]) {
+    world.answer = answer
+    world.isBodyQuestionDue = true
+    await clock.advance(5_000)
+  }
+
+  expect(world.asked).toEqual(Array(3).fill('Are you having fun but your body needs you? Should this break be an hour instead of 10 minutes?'))
+  expect(world.commands).not.toContain('longer')
+
+  world.answer = 'Yes, make it an hour'
+  world.isBodyQuestionDue = true
+  await clock.advance(5_000)
+  await clock.advance(20_000)
+
+  expect(world.asked).toHaveLength(4)
+  expect(world.commands.filter(command => command === 'longer')).toHaveLength(1)
+  expect(world.logs).toContain('🚶 Your break is now an hour.')
+  expect(world.status).toContain('take care of your body')
+  expect(new Set(world.tickIds)).toEqual(new Set(['session-1']))
+})
+
+test('a Claude with no one to answer is never picked to ask about the break', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.isBodyQuestionDue = true
+  await $.session.start({ ...SESSION, isInteractive: false })
+  await clock.advance(10_000)
+
+  expect(world.tickIds).toEqual([])
+  expect(world.asked).toEqual([])
 })
 
 test('a long goal is cut short in the status line', async ($, on) => {

@@ -16,6 +16,7 @@ Looks after the person at the keyboard while Claude Code runs. Works in every pr
 - **Break banner**: the break after a focus session puts up a big banner with something kind to do and the time left (one line where it doesn't fit, or while a nudge is up). No new nudge goes up during that break, and one put off with "not now" waits until it's over.
 - **Break background**: the terminal's background turns dark purple in every open Claude during a break (a forced one too), and goes back to its own color when the break ends or that Claude closes. `/bod show break` previews it. The purple is made for a dark theme.
 - **Forced break**: `/bod out 30 go for a walk` refuses every prompt in every Claude until it's over. Work a Claude has already started carries on. Only an emergency ends it early: `/bod out emergency <what happened>`.
+- **Body question**: after every 2 focus sessions without a forced break, as the break starts, Bod asks "Are you having fun but your body needs you? Should this break be an hour instead of 10 minutes?" in the Claude you used last. A yes makes it a forced break, an hour long from when it started.
 - **Refused prompts**: whenever Bod refuses a prompt, the whole prompt goes on its own line under the refusal so you can copy it (its line breaks become spaces).
 - **Claude cap**: at most 5 Claudes open at once (change it with `/bod claudes <n>`). A newer session refuses prompts until an older one closes.
 - **`/work-check`**: hours today, the current stretch, and a verdict (keep going, take a break, or stop).
