@@ -57,6 +57,10 @@ const FOCUS_SOUNDS = {
   'last-minute': '/System/Library/Sounds/Ping.aiff',
   break: '/System/Library/Sounds/Blow.aiff',
 } as const
+// The elevator music that loops quietly through wrap-up (made by
+// sounds/make-wrap-up.py), and how loud: the countdown has to be heard over it.
+const WRAP_UP_MUSIC = 'sounds/wrap-up.wav'
+const WRAP_UP_MUSIC_GAIN = 0.25
 const ICONS = { move: '🤸', kind: '💛', check: '🧭', music: '🎵', off: '🔕' }
 const TITLES = { move: 'Movement break', check: 'Workflow check-in' }
 // What the check-in asks, over the one thing to try (bod.py's CHECK_IN_QUESTION).
@@ -314,6 +318,8 @@ let phase: Phase | null = null
 let dueAsked: number | null = null
 // The end of wrap-up this session already asked to count down to.
 let countdownAsked: number | null = null
+// Stops the wrap-up music, while this session is the one playing it.
+let wrapUpMusic: AbortController | null = null
 
 // Refuses a prompt: says why, then repeats the whole prompt (pastes included)
 // so she can copy it, since Claude Code doesn't always put it back in the box.
@@ -390,6 +396,25 @@ async function announce($: EngineInterface, moment: keyof typeof FOCUS_WORDS) {
   }
 }
 
+// Loops the wrap-up music until stopWrapUpMusic. Wrap-up carries on without
+// it if it can't play.
+async function playWrapUpMusic($: EngineInterface) {
+  wrapUpMusic?.abort()
+  wrapUpMusic = new AbortController()
+
+  await $.audio.play({ asset: WRAP_UP_MUSIC }, { shouldLoop: true, gain: WRAP_UP_MUSIC_GAIN, signal: wrapUpMusic.signal }).catch(() => undefined)
+}
+
+// Stops the music once wrap-up is over, or a forced break cuts it short.
+function stopWrapUpMusic(focus: Focus | null | undefined, at: number) {
+  const isWrapUp = focus?.phase === 'wrap-up' && focus.ends !== null && focus.ends > at
+
+  if (!isWrapUp) {
+    wrapUpMusic?.abort()
+    wrapUpMusic = null
+  }
+}
+
 // Counts down the last seconds of wrap-up out loud, each number set for its
 // own moment. Every session gets here; bod.py lets one of them count.
 async function countDown($: EngineInterface, ends: number) {
@@ -429,6 +454,11 @@ async function bod($: EngineInterface, command: Command): Promise<Reply | null> 
     if (rest.sound) {
       // Not awaited: a prompt shouldn't wait for the words to finish.
       void announce($, rest.sound)
+    }
+
+    // That one session plays the wrap-up music too, so it only plays once.
+    if (rest.sound === 'wrap-up') {
+      void playWrapUpMusic($)
     }
 
     return { nudge, stop, next, paused, worked, skips, merged, focus, ...rest }
@@ -630,6 +660,8 @@ async function second($: EngineInterface) {
   await saveRooms($)
 
   const focus = shown?.focus
+
+  stopWrapUpMusic(focus, at)
 
   if (focus?.phase === 'wrap-up' && focus.ends !== null && focus.ends > at && focus.ends - at <= COUNT_CLAIM_MS && countdownAsked !== focus.ends) {
     countdownAsked = focus.ends
