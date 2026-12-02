@@ -70,8 +70,8 @@ Entry points:
                   Says why `focus` wouldn't start a session, or nothing when
                   it would. The mod runs it before asking if she's at her
                   desk. Changes nothing.
-  bod.py hush     `/bod hush`: no wrap-up music for the focus session that's
-                  running; the next one plays it again.
+  bod.py hush     `/bod hush`: no wrap-up or break music for the focus
+                  session that's running; the next one plays it again.
   bod.py tasks    `/bod tasks`: today's checklist of things that earn focus
                   sessions, and how many sessions she has to use.
   bod.py did <task>
@@ -870,13 +870,13 @@ def focus(args):
 
 
 def hush_music(state, now):
-    """`/bod hush`: no wrap-up music for the focus session that's running.
-    It's kept on the session itself, so the next one plays it again."""
+    """`/bod hush`: no wrap-up or break music for the focus session that's
+    running. It's kept on the session itself, so the next one plays it again."""
     phase, _ = focus_phase(state, now)
-    if phase not in ("working", "wrap-up"):
-        return "No wrap-up music to hush: no focus session is running."
+    if phase == "none":
+        return "No music to hush: no focus session is running."
     state["focus"] = {**state["focus"], "hushed": True}
-    return "🤫 No wrap-up music this session. It plays again at the next one's wrap-up."
+    return "🤫 No music this session, through its wrap-up and break. The next one plays it again."
 
 
 def hush():

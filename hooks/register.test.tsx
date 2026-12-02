@@ -40,7 +40,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     isMute: false,
     // Each change of the terminal's background the mod asked for, in order.
     backgrounds: [] as string[],
-    // The clips the mod played itself, and whether the wrap-up music is playing now.
+    // The clips the mod played itself, and whether its music is playing now.
     clips: [] as unknown[],
     isMusicOn: false,
     // Her answer to the desk question (null: it's closed, or can't be shown), and every question asked.
@@ -294,7 +294,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       world.commands.push('hush')
       world.focus = world.focus && { ...world.focus, hushed: true }
 
-      return ok('🤫 No wrap-up music this session.\n')
+      return ok('🤫 No music this session.\n')
     }
 
     if (command === 'focus') {
@@ -1520,7 +1520,7 @@ test('/bod hush stops the elevator music for the rest of wrap-up', async ($, on)
 
   expect(world.isMusicOn).toBe(true)
 
-  expect((await $.command.run(BOD('hush'))).text).toBe('🤫 No wrap-up music this session.')
+  expect((await $.command.run(BOD('hush'))).text).toBe('🤫 No music this session.')
   expect(world.commands).toContain('hush')
   expect(world.isMusicOn).toBe(false)
 
@@ -1539,6 +1539,47 @@ test('a focus session hushed before its wrap-up says to wrap up but plays no mus
 
   expect(world.spoken).toContain('Samantha: Time to wrap up')
   expect(world.clips).toEqual([])
+})
+
+test('when the break starts, the elevator music gives way to the break music, which stops when the break is over', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 10_000, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  world.focusSound = 'wrap-up'
+  await $.session.start(SESSION)
+  await clock.advance(5_000)
+
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.' }
+  world.focusSound = 'break'
+  await clock.advance(6_000)
+
+  expect(world.clips).toEqual([{ asset: 'sounds/wrap-up.wav' }, { asset: 'sounds/break.wav' }])
+  expect(world.isMusicOn).toBe(true)
+
+  await clock.advance(60_000)
+
+  expect(world.isMusicOn).toBe(true)
+
+  world.focus = { phase: 'none', ends: null, goal: null, line: 'No focus session running.' }
+  await clock.advance(6_000)
+
+  expect(world.isMusicOn).toBe(false)
+  expect(world.clips).toHaveLength(2)
+})
+
+test('/bod hush stops the break music too', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.' }
+  world.focusSound = 'break'
+  await $.session.start(SESSION)
+  await clock.advance(5_000)
+
+  expect(world.isMusicOn).toBe(true)
+
+  await $.command.run(BOD('hush'))
+
+  expect(world.isMusicOn).toBe(false)
 })
 
 test('a forced break stops the elevator music', async ($, on) => {
