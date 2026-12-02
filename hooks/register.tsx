@@ -759,7 +759,7 @@ async function notePrompt($: EngineInterface, text: string) {
   await $.process.run(['python3', script, 'note', ...(sessionId ? [sessionId] : [])], { stdin: text, timeoutMs: 5000 }).catch(() => undefined)
 }
 
-// `/bod show break`: the break's banner in this session only, for as long as
+// `/bod show break`: the break's lines and background in this session only, for as long as
 // bod.py says. Only what's drawn changes: no break starts, and prompts go
 // through (or don't) as before.
 let preview: Focus | null = null
@@ -768,14 +768,14 @@ async function previewBreak($: EngineInterface): Promise<string> {
   try {
     preview = JSON.parse(await settings($, ['show', 'break'])) as Focus
   } catch {
-    return 'Claude Bod could not show the break banner.'
+    return 'Claude Bod could not show the break.'
   }
 
   await bod($, 'tick')
 
   const seconds = Math.round(((preview?.ends ?? 0) - (await $.clock.now())) / 1000)
 
-  return `👀 Break banner preview, up for ${seconds} seconds in this Claude. It's not a real break. If you only see one line, the banner doesn't fit above the prompt at this window size.`
+  return `👀 Break preview, up for ${seconds} seconds in this Claude. It's not a real break.`
 }
 
 // `next` with the preview over it, while there's one.
@@ -850,8 +850,7 @@ async function second($: EngineInterface) {
   const nudge = shown?.nudge
   const isTiming = !!nudge && nudge.started !== null
 
-  // The break's banner counts down too.
-  if (isTiming || shown?.focus?.phase === 'break') {
+  if (isTiming) {
     await update($, now, () => at)
   }
 
@@ -949,61 +948,12 @@ function card({ Box, Button, Text }: Drawing, nudge: Nudge, at: number, press: P
   return { tree, rows: tightRows + gap * CARD_GAP_ROWS }
 }
 
-// "BREAK TIME" in big letters, for the break's banner.
-const BREAK_LETTERS = [
-  '█▀▄ █▀▄ █▀▀ ▄▀▄ █ █   ▀█▀ █ █▄ ▄█ █▀▀',
-  '█▀▄ █▀▄ █▀  █▀█ █▀▄    █  █ █ ▀ █ █▀ ',
-  '▀▀  ▀ ▀ ▀▀▀ ▀ ▀ ▀ ▀    ▀  ▀ ▀   ▀ ▀▀▀',
-]
-
 // How many breaths to hold each of the break's yoga stretches for.
 const STRETCH_BREATHS = 5
 
 // The break's yoga, on a line of its own; null outside a break.
 const yogaLine = (focus: Focus | null | undefined) =>
   focus?.stretches?.length ? `🧘 YOGA, ${STRETCH_BREATHS} breaths each: ${focus.stretches.join(' · ')}` : null
-
-// The break's banner: big letters, the kind thing, the yoga stretches when
-// bod.py gives some, the time left, and bod.py's line. Null when it doesn't fit, like the takeover card. Comes with
-// how many rows it takes.
-export function breakBanner({ Box, Text }: Drawing, focus: Focus, at: number, rows: number, columns: number) {
-  if (focus.phase !== 'break' || focus.ends === null || focus.line === null || !focus.kindness) {
-    return null
-  }
-
-  const width = columns - CARD_SIDE_COLUMNS
-  const kindness = `${ICONS.kind} ${focus.kindness}`
-  const left = `☕ ${timeLeft(focus.ends, at)} left`
-  // The frame's top and bottom, the letters, then each line as it wraps.
-  const heightOf = (lines: string[]) => 2 + BREAK_LETTERS.length + lines.reduce((total, text) => total + wrappedRows(text, width), 0)
-  const height = heightOf([kindness, left, focus.line])
-  const withStretches = yogaLine(focus)
-  const stretchRows = withStretches === null ? 0 : heightOf([kindness, withStretches, left, focus.line]) - height
-
-  if (height > rows || width < (BREAK_LETTERS[0] ?? '').length) {
-    return null
-  }
-
-  // The stretches only when there's room for them too: the banner without
-  // them beats the one line.
-  const stretches = height + stretchRows <= rows ? withStretches : null
-
-  const tree = (
-    <Box key="break" flexDirection="column" borderStyle="double" borderColor="success" paddingX={1}>
-      {BREAK_LETTERS.map(letters => (
-        <Text bold color="success">
-          {letters}
-        </Text>
-      ))}
-      <Text bold>{kindness}</Text>
-      {stretches !== null && <Text bold color="success">{stretches}</Text>}
-      <Text>{left}</Text>
-      <Text dimColor>{focus.line}</Text>
-    </Box>
-  )
-
-  return { tree, rows: height + (stretches === null ? 0 : stretchRows) }
-}
 
 // How many rows the takeover box may count on. `maxRows` alone can be small
 // for a moment while the band is still empty (the box then flashed up as one
@@ -1421,14 +1371,9 @@ export const register: Register = on => {
       rows.push(<Text color="warning">🛑 {stop}</Text>)
     }
 
-    // The break gets its banner when there's room and no nudge needs it.
     const room = bandFit.room(e.props.maxRows, e.viewport?.rows, e.props.bodyColumns) - rows.length
-    const banner = nudge === null && shown.focus ? breakBanner(elements, shown.focus, at, room, e.props.bodyColumns) : null
-    const bannerRows = banner === null ? 0 : rows.length + banner.rows
 
-    if (banner !== null) {
-      rows.push(banner.tree)
-    } else if (focus !== null) {
+    if (focus !== null) {
       rows.push(<Text color="warning">{focus}</Text>)
 
       if (yoga !== null) {
@@ -1446,7 +1391,7 @@ export const register: Register = on => {
       bandFit.drew(box === null ? 0 : rows.length + box.rows)
       rows.push(box?.tree ?? line(elements, nudge, at, press))
     } else {
-      bandFit.drew(bannerRows)
+      bandFit.drew(0)
     }
 
     if (rows.length === 0) {
