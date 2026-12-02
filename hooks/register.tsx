@@ -956,8 +956,11 @@ const BREAK_LETTERS = [
   '▀▀  ▀ ▀ ▀▀▀ ▀ ▀ ▀ ▀    ▀  ▀ ▀   ▀ ▀▀▀',
 ]
 
-// The break's banner: big letters, the kind thing with the time left, and
-// bod.py's line. Null when it doesn't fit, like the takeover card. Comes with
+// How many breaths to hold each of the break's yoga stretches for.
+const STRETCH_BREATHS = 5
+
+// The break's banner: big letters, the kind thing, the yoga stretches when
+// bod.py gives some, the time left, and bod.py's line. Null when it doesn't fit, like the takeover card. Comes with
 // how many rows it takes.
 export function breakBanner({ Box, Text }: Drawing, focus: Focus, at: number, rows: number, columns: number) {
   if (focus.phase !== 'break' || focus.ends === null || focus.line === null || !focus.kindness) {
@@ -968,11 +971,18 @@ export function breakBanner({ Box, Text }: Drawing, focus: Focus, at: number, ro
   const kindness = `${ICONS.kind} ${focus.kindness}`
   const left = `☕ ${timeLeft(focus.ends, at)} left`
   // The frame's top and bottom, the letters, then each line as it wraps.
-  const height = 2 + BREAK_LETTERS.length + [kindness, left, focus.line].reduce((total, text) => total + wrappedRows(text, width), 0)
+  const heightOf = (lines: string[]) => 2 + BREAK_LETTERS.length + lines.reduce((total, text) => total + wrappedRows(text, width), 0)
+  const height = heightOf([kindness, left, focus.line])
+  const withStretches = focus.stretches?.length ? `🧘 ${STRETCH_BREATHS} breaths each: ${focus.stretches.join(' · ')}` : null
+  const stretchRows = withStretches === null ? 0 : heightOf([kindness, withStretches, left, focus.line]) - height
 
   if (height > rows || width < (BREAK_LETTERS[0] ?? '').length) {
     return null
   }
+
+  // The stretches only when there's room for them too: the banner without
+  // them beats the one line.
+  const stretches = height + stretchRows <= rows ? withStretches : null
 
   const tree = (
     <Box key="break" flexDirection="column" borderStyle="double" borderColor="success" paddingX={1}>
@@ -982,12 +992,13 @@ export function breakBanner({ Box, Text }: Drawing, focus: Focus, at: number, ro
         </Text>
       ))}
       <Text bold>{kindness}</Text>
+      {stretches !== null && <Text>{stretches}</Text>}
       <Text>{left}</Text>
       <Text dimColor>{focus.line}</Text>
     </Box>
   )
 
-  return { tree, rows: height }
+  return { tree, rows: height + (stretches === null ? 0 : stretchRows) }
 }
 
 // How many rows the takeover box may count on. `maxRows` alone can be small

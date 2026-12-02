@@ -973,6 +973,17 @@ class Focus(unittest.TestCase):
         self.assertEqual(shown["focus"]["phase"], "break")
         self.assertIn("10:10 am", shown["locked"])
 
+    def test_the_break_has_three_stretches_the_same_all_break_and_a_new_set_next_time(self):
+        state = focusing(working(), started=NOW - minutes(65))
+        stretches = bod.view(state, NOW)["focus"]["stretches"]
+        self.assertEqual(len(stretches), 3)
+        self.assertEqual(len(set(stretches)), 3)
+        self.assertTrue(set(stretches) <= set(bod.YOGA))
+        self.assertEqual(bod.view(state, NOW + minutes(9))["focus"]["stretches"], stretches)
+        self.assertIsNone(bod.view(state, NOW - minutes(1))["focus"]["stretches"])
+        sets = {tuple(bod.stretches_for(NOW + minutes(90 * n))) for n in range(5)}
+        self.assertGreater(len(sets), 1)
+
     def test_the_break_has_one_kind_thing_and_keeps_it(self):
         state = focusing(working(), started=NOW - minutes(65))
         kindness = bod.view(state, NOW)["focus"]["kindness"]

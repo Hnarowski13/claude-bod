@@ -288,6 +288,21 @@ TAI_CHI = [
 ]
 # What each level picks its movements from; a level not here does exercises.
 POOLS = {"gentle": GENTLE, "chair": CHAIR, "taichi": TAI_CHI}
+# Gentle yoga for a focus session's break: STRETCHES_PER_BREAK of them, a
+# different set each break.
+YOGA = [
+    "downward dog",
+    "low lunge, each side",
+    "forward fold",
+    "cat-cow",
+    "child's pose",
+    "cobra",
+    "seated twist, each side",
+    "mountain pose, arms up",
+    "standing side bend, each side",
+    "thread the needle, each side",
+]
+STRETCHES_PER_BREAK = 3
 COMPASSION = [
     "give yourself a hug",
     "take three slow breaths",
@@ -524,6 +539,19 @@ def break_kindness(state, phase):
         return None
     started = datetime.fromisoformat(state["focus"]["started"])
     return COMPASSION[int(started.timestamp()) % len(COMPASSION)]
+
+
+def break_stretches(state, phase):
+    """The yoga in the break's banner: STRETCHES_PER_BREAK of YOGA, picked by
+    when the session started, so it's the same in every Claude for the whole
+    break and a different set next time. None outside a break."""
+    if phase != "break":
+        return None
+    return stretches_for(datetime.fromisoformat(state["focus"]["started"]))
+
+
+def stretches_for(started):
+    return random.Random(int(started.timestamp())).sample(YOGA, STRETCHES_PER_BREAK)
 
 
 def focus_lock_text(phase, ends):
@@ -1373,6 +1401,7 @@ def view(state, now, settings=None, worked=None, merged=None):
                  {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
                   "minutes": state["focus"]["minutes"] if phase != "none" else None,
                   "kindness": break_kindness(state, phase),
+                  "stretches": break_stretches(state, phase),
                   "earned": sessions_left(earned_today(state, now)),
                   "hushed": bool(phase != "none" and state["focus"].get("hushed")),
                   "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
@@ -1495,6 +1524,7 @@ def show_break():
         "minutes": None,
         "line": focus_line("break", now + timedelta(minutes=FOCUS_BREAK_MINUTES), None),
         "kindness": compassion(int(now.timestamp())),
+        "stretches": stretches_for(now),
     }))
 
 
