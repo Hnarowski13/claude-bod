@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn this Claude's terminal background purple for a break, red once the
+"""Turn this Claude's terminal background purple for a break, golden yellow once the
 break is over and no focus session is running, and back.
 
     break-background.py on    the break's color
@@ -16,7 +16,7 @@ import sys
 
 # Dark, so a dark theme's text and the banner's green stay readable on it.
 BREAK_COLOR = "#3d1a5c"
-IDLE_COLOR = "#4a1520"
+IDLE_COLOR = "#4d3800"
 # The standard terminal codes to set the background (OSC 11) and to go back
 # to the terminal's own (OSC 111).
 CODES = {"on": f"\033]11;{BREAK_COLOR}\a", "idle": f"\033]11;{IDLE_COLOR}\a", "off": "\033]111\a"}
