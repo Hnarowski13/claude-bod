@@ -66,10 +66,14 @@ const FOCUS_SOUNDS = {
   break: '/System/Library/Sounds/Blow.aiff',
   'break-over': '/System/Library/Sounds/Funk.aiff',
 } as const
-// The elevator music that loops quietly through wrap-up (made by
-// sounds/make-wrap-up.py), and how loud: the countdown has to be heard over it.
-const WRAP_UP_MUSIC = 'sounds/wrap-up.wav'
-const WRAP_UP_MUSIC_GAIN = 0.25
+// The music that loops quietly through a focus session's wrap-up (elevator
+// music, made by sounds/make-wrap-up.py) and its break (soft chords, made by
+// sounds/make-break.py), and how loud: the countdown has to be heard over it.
+type MusicPhase = 'wrap-up' | 'break'
+const MUSIC: Record<MusicPhase, { asset: string; gain: number }> = {
+  'wrap-up': { asset: 'sounds/wrap-up.wav', gain: 0.25 },
+  break: { asset: 'sounds/break.wav', gain: 0.25 },
+}
 const ICONS = { move: '🤸', kind: '💛', check: '🧭', music: '🎵', off: '🔕' }
 const TITLES = { move: 'Movement break', check: 'Workflow check-in' }
 // What the check-in asks, over the one thing to try (bod.py's CHECK_IN_QUESTION).
@@ -340,8 +344,8 @@ let hasTerminal = false
 // focus session running ('idle'), or its own ('off').
 type Background = 'on' | 'idle' | 'off'
 let background: Background = 'off'
-// Stops the wrap-up music, while this session is the one playing it.
-let wrapUpMusic: AbortController | null = null
+// The music this session is playing, for which phase, and how to stop it.
+let music: { phase: MusicPhase; stop: AbortController } | null = null
 
 // Refuses a prompt: says why, then repeats the whole prompt (pastes included)
 // so she can copy it, since Claude Code doesn't always put it back in the box.
@@ -442,33 +446,38 @@ async function announce($: EngineInterface, moment: keyof typeof FOCUS_WORDS) {
   }
 }
 
-// Loops the wrap-up music until stopWrapUpMusic. Wrap-up carries on without
-// it if it can't play.
-async function playWrapUpMusic($: EngineInterface) {
-  wrapUpMusic?.abort()
-  wrapUpMusic = new AbortController()
+// Loops the music for wrap-up or the break until stopMusic, in place of
+// whatever was playing. The phase carries on without it if it can't play.
+async function playMusic($: EngineInterface, phase: MusicPhase) {
+  music?.stop.abort()
 
-  await $.audio.play({ asset: WRAP_UP_MUSIC }, { shouldLoop: true, gain: WRAP_UP_MUSIC_GAIN, signal: wrapUpMusic.signal }).catch(() => undefined)
+  const stop = new AbortController()
+  music = { phase, stop }
+
+  const { asset, gain } = MUSIC[phase]
+
+  await $.audio.play({ asset }, { shouldLoop: true, gain, signal: stop.signal }).catch(() => undefined)
 }
 
-// `/bod hush`: bod.py keeps that this focus session has no wrap-up music.
+// `/bod hush`: bod.py keeps that this focus session has no music.
 // The session playing it stops on its next tick; this one stops straight away.
 async function hush($: EngineInterface): Promise<string> {
   const said = await settings($, ['hush'])
   const reply = await bod($, 'tick')
 
-  stopWrapUpMusic(reply?.focus, reply?.now ?? 0)
+  stopMusic(reply?.focus, reply?.now ?? 0)
 
   return said
 }
 
-// Stops the music once wrap-up is over, `/bod hush` turns it off, or a forced break cuts it short.
-function stopWrapUpMusic(focus: Focus | null | undefined, at: number) {
-  const isWrapUp = focus?.phase === 'wrap-up' && focus.ends !== null && focus.ends > at
+// Stops the music once its phase is over, `/bod hush` turns it off, or a
+// forced break cuts it short.
+function stopMusic(focus: Focus | null | undefined, at: number) {
+  const isItsPhase = music !== null && focus?.phase === music.phase && focus.ends !== null && focus.ends > at
 
-  if (!isWrapUp || focus.hushed) {
-    wrapUpMusic?.abort()
-    wrapUpMusic = null
+  if (!isItsPhase || focus?.hushed) {
+    music?.stop.abort()
+    music = null
   }
 }
 
@@ -569,10 +578,10 @@ async function bod($: EngineInterface, command: Command, sessionId?: string): Pr
       void announce($, rest.sound)
     }
 
-    // That one session plays the wrap-up music too, so it only plays once,
-    // unless `/bod hush` turned it off for this focus session.
-    if (rest.sound === 'wrap-up' && !focus?.hushed) {
-      void playWrapUpMusic($)
+    // That one session plays the wrap-up and break music too, so it only
+    // plays once, unless `/bod hush` turned it off for this focus session.
+    if ((rest.sound === 'wrap-up' || rest.sound === 'break') && !focus?.hushed) {
+      void playMusic($, rest.sound)
     }
 
     return { nudge, stop, next, paused, worked, skips, merged, focus, tasks, ...rest }
@@ -828,7 +837,7 @@ async function second($: EngineInterface) {
 
   const focus = shown?.focus
 
-  stopWrapUpMusic(focus, at)
+  stopMusic(focus, at)
   // Not awaited: the countdowns below stay on time.
   void colorBackground($, backgroundFor(focus, at))
 
@@ -1150,7 +1159,7 @@ export const register: Register = on => {
 
     await $.command.register({
       name: 'bod',
-      description: 'Check off a task to earn a focus session (tasks for the list, or did <task>; undo <task> takes it back), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), turn off its wrap-up music (hush), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
+      description: 'Check off a task to earn a focus session (tasks for the list, or did <task>; undo <task> takes it back), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), turn off its wrap-up and break music (hush), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
       argumentHint: '[tasks] [tasks clear] [did <task>] [undo <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [hush] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
     })
 

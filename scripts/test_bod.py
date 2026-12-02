@@ -1017,10 +1017,15 @@ class Focus(unittest.TestCase):
         self.assertIn("10:30 am", said)
         self.assertEqual(state["focus"], {"started": NOW.isoformat(), "minutes": 30, "goal": "fix the sorting bug"})
 
-    def test_hush_turns_the_wrap_up_music_off_for_this_session_only(self):
+    def test_hush_works_on_the_break_too(self):
+        state = focusing(working(), started=NOW - minutes(66))
+        bod.hush_music(state, NOW)
+        self.assertTrue(bod.view(state, NOW)["focus"]["hushed"])
+
+    def test_hush_turns_the_music_off_for_this_session_only(self):
         state = focusing(working(), started=NOW - minutes(62))
         self.assertFalse(bod.view(state, NOW)["focus"]["hushed"])
-        self.assertIn("No wrap-up music this session", bod.hush_music(state, NOW))
+        self.assertIn("No music this session", bod.hush_music(state, NOW))
         self.assertTrue(bod.view(state, NOW)["focus"]["hushed"])
         self.assertTrue(bod.view(state, NOW + minutes(2))["focus"]["hushed"])
         earning(state, at=NOW + minutes(20))
@@ -1028,7 +1033,7 @@ class Focus(unittest.TestCase):
         self.assertFalse(bod.view(state, NOW + minutes(20))["focus"]["hushed"])
 
     def test_hush_with_no_session_running_changes_nothing(self):
-        for state in (working(), focusing(working(), started=NOW - minutes(66))):
+        for state in (working(), focusing(working(), started=NOW - minutes(80))):
             before = state.get("focus")
             self.assertIn("no focus session is running", bod.hush_music(state, NOW))
             self.assertIs(state.get("focus"), before)
