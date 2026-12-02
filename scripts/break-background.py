@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Turn this Claude's terminal background purple for a break, and back.
+"""Turn this Claude's terminal background purple for a break, amber while a
+focus session needs earning, and back.
 
     break-background.py on    the break's color
+    break-background.py earn  the color for a focus session still to earn
     break-background.py off   the terminal's own color again
 
 Claude Code's hooks have no terminal of their own (/dev/tty doesn't open), so
@@ -14,9 +16,10 @@ import sys
 
 # Dark, so a dark theme's text and the banner's green stay readable on it.
 BREAK_COLOR = "#3d1a5c"
+EARN_COLOR = "#4a2a0a"
 # The standard terminal codes to set the background (OSC 11) and to go back
 # to the terminal's own (OSC 111).
-CODES = {"on": f"\033]11;{BREAK_COLOR}\a", "off": "\033]111\a"}
+CODES = {"on": f"\033]11;{BREAK_COLOR}\a", "earn": f"\033]11;{EARN_COLOR}\a", "off": "\033]111\a"}
 
 
 def parent_terminal(pid):
@@ -37,7 +40,7 @@ def parent_terminal(pid):
 
 def main(args):
     if len(args) != 1 or args[0] not in CODES:
-        sys.exit("usage: break-background.py on|off")
+        sys.exit("usage: break-background.py on|earn|off")
     terminal = parent_terminal(os.getpid())
     if terminal is None:
         return
