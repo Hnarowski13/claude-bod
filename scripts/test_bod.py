@@ -568,7 +568,7 @@ class CommandLine(unittest.TestCase):
             shown = self.run_bod("show", path, "break")
             self.assertEqual(shown["phase"], "break")
             self.assertIn(shown["kindness"], bod.COMPASSION)
-            self.assertIn("take your break", shown["line"])
+            self.assertEqual(shown["line"], "🎯 Focus session over.")
             self.assertFalse(os.path.exists(path))
 
     def test_level_and_every_are_kept_and_checked(self):
@@ -971,7 +971,8 @@ class Focus(unittest.TestCase):
     def test_then_a_ten_minute_break_with_prompts_refused(self):
         shown = bod.view(focusing(working(), started=NOW - minutes(65)), NOW)
         self.assertEqual(shown["focus"]["phase"], "break")
-        self.assertIn("10:10 am", shown["locked"])
+        self.assertEqual(shown["locked"], "Focus session over.")
+        self.assertEqual(shown["focus"]["line"], "🎯 Focus session over.")
 
     def test_the_break_has_three_stretches_the_same_all_break_and_a_new_set_next_time(self):
         state = focusing(working(), started=NOW - minutes(65))
@@ -1494,15 +1495,9 @@ class FocusLog(unittest.TestCase):
         self.assertEqual(len(text), bod.LOG_PROMPT_CHARS)
         self.assertTrue(text.endswith("…"))
 
-    def test_the_break_line_asks_what_we_worked_on_until_she_answers(self):
-        wrap_up = bod.view(focusing(working(), started=NOW - minutes(62)), NOW)
-        self.assertNotIn("/bod recall", wrap_up["focus"]["line"])
+    def test_the_break_line_no_longer_asks_for_recall(self):
         state = focusing(working(), started=NOW - minutes(66))
-        self.assertIn("what did we work on? /bod recall", bod.view(state, NOW)["focus"]["line"])
-        bod.recall(state, ["the", "memory", "thing"])
-        line = bod.view(state, NOW)["focus"]["line"]
-        self.assertIn("take your break", line)
-        self.assertNotIn("/bod recall", line)
+        self.assertNotIn("/bod recall", bod.view(state, NOW)["focus"]["line"])
 
     def test_recall_keeps_her_words_then_shows_the_log(self):
         state = focusing(working(), started=NOW - minutes(62))

@@ -959,6 +959,10 @@ const BREAK_LETTERS = [
 // How many breaths to hold each of the break's yoga stretches for.
 const STRETCH_BREATHS = 5
 
+// The break's yoga, on a line of its own; null outside a break.
+const yogaLine = (focus: Focus | null | undefined) =>
+  focus?.stretches?.length ? `🧘 YOGA, ${STRETCH_BREATHS} breaths each: ${focus.stretches.join(' · ')}` : null
+
 // The break's banner: big letters, the kind thing, the yoga stretches when
 // bod.py gives some, the time left, and bod.py's line. Null when it doesn't fit, like the takeover card. Comes with
 // how many rows it takes.
@@ -973,7 +977,7 @@ export function breakBanner({ Box, Text }: Drawing, focus: Focus, at: number, ro
   // The frame's top and bottom, the letters, then each line as it wraps.
   const heightOf = (lines: string[]) => 2 + BREAK_LETTERS.length + lines.reduce((total, text) => total + wrappedRows(text, width), 0)
   const height = heightOf([kindness, left, focus.line])
-  const withStretches = focus.stretches?.length ? `🧘 ${STRETCH_BREATHS} breaths each: ${focus.stretches.join(' · ')}` : null
+  const withStretches = yogaLine(focus)
   const stretchRows = withStretches === null ? 0 : heightOf([kindness, withStretches, left, focus.line]) - height
 
   if (height > rows || width < (BREAK_LETTERS[0] ?? '').length) {
@@ -992,7 +996,7 @@ export function breakBanner({ Box, Text }: Drawing, focus: Focus, at: number, ro
         </Text>
       ))}
       <Text bold>{kindness}</Text>
-      {stretches !== null && <Text>{stretches}</Text>}
+      {stretches !== null && <Text bold color="success">{stretches}</Text>}
       <Text>{left}</Text>
       <Text dimColor>{focus.line}</Text>
     </Box>
@@ -1301,9 +1305,12 @@ export const register: Register = on => {
     }
 
     // Past today's hard cap on Claude time (nothing goes through until
-    // midnight), or no focus session running.
+    // midnight), or no focus session running. On the break, the yoga to do
+    // instead says it.
     if (reply.locked) {
-      return refuse($, `🛑 ${reply.locked}`, e.text)
+      const onBreak = reply.focus?.phase === 'break'
+
+      return refuse($, (onBreak ? yogaLine(reply.focus) : null) ?? `🛑 ${reply.locked}`, e.text)
     }
 
     if (!locks(reply.nudge)) {
@@ -1395,6 +1402,8 @@ export const register: Register = on => {
 
     // bod.py's line for the focus session: time to wrap up, or why prompts are refused.
     const focus = shown?.focus?.line ?? null
+    // On the break, its yoga goes under that line, where it's easy to see.
+    const yoga = focus === null ? null : yogaLine(shown?.focus)
 
     if (e.props.hasSurvey || shown === null || (shown.nudge === null && shown.stop === null && focus === null)) {
       bandFit.drew(0)
@@ -1421,13 +1430,17 @@ export const register: Register = on => {
       rows.push(banner.tree)
     } else if (focus !== null) {
       rows.push(<Text color="warning">{focus}</Text>)
+
+      if (yoga !== null) {
+        rows.push(<Text bold color="success">{yoga}</Text>)
+      }
     }
 
     // A nudge that locks gets the box when the band has the rows for it.
     if (nudge !== null) {
       const press: Press = { go: () => void bod($, 'go'), swap: () => void bod($, 'swap'), done: () => void finish($), snooze: () => void bod($, 'snooze') }
-      // Less the focus line's row, when it's up.
-      const boxRoom = room - (focus === null ? 0 : 1)
+      // Less the focus line's row and the yoga's, when they're up.
+      const boxRoom = room - (focus === null ? 0 : 1) - (yoga === null ? 0 : 1)
       const box = locks(nudge) ? card(elements, nudge, at, press, boxRoom, e.props.bodyColumns) : null
 
       bandFit.drew(box === null ? 0 : rows.length + box.rows)

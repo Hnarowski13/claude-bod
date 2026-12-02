@@ -522,16 +522,13 @@ def focus_phase(state, now):
     return "none", None
 
 
-def focus_line(phase, ends, goal, recalled=False):
+def focus_line(phase, ends, goal):
     """The band's line for the focus session: time to wrap up, or why prompts
-    are refused. On the break, until she's answered, it also asks what the
-    session worked on (answering is up to her). None while the session is running."""
+    are refused. None while the session is running."""
     if phase == "wrap-up":
         return (f"⏰ Time's up. You have {WRAP_UP_MINUTES} minutes to wrap up: leave notes for next time. "
                 f"You set out to: {goal}")
     lock = focus_lock_text(phase, ends)
-    if lock and phase == "break" and not recalled:
-        return f"🎯 {lock} If you like, before looking: what did we work on? {RECALL_HOW}"
     return f"🎯 {lock}" if lock else None
 
 
@@ -562,7 +559,7 @@ def focus_lock_text(phase, ends):
     if phase == "none":
         return f"No focus session running. Earn one first (/bod tasks), then start it on purpose: {FOCUS_HOW}."
     if phase == "break":
-        return f"Focus session over: take your break. The next one can start at {time_of_day(ends)}."
+        return "Focus session over."
     return None
 
 
@@ -1407,7 +1404,7 @@ def view(state, now, settings=None, worked=None, merged=None):
                   "stretches": break_stretches(state, phase),
                   "earned": sessions_left(earned_today(state, now)),
                   "hushed": bool(phase != "none" and state["focus"].get("hushed")),
-                  "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
+                  "line": focus_line(phase, phase_ends, goal)},
         "tasks": {"rows": task_rows(state, now), "left": sessions_left(earned_today(state, now))},
         "locked": out_lock or cap_lock or focus_lock_text(phase, phase_ends),
     }
