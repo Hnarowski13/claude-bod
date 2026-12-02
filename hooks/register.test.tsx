@@ -1740,7 +1740,7 @@ test('the break counts down in the status line', async ($, on) => {
   expect(await ui.find({ text: /Focus session over/ })).toBeDefined()
 })
 
-test('the break is two lines above the prompt: the break line, then its yoga, with no big banner', async ($, on) => {
+test('the break above the prompt: the break line, then its yoga with a row for each stretch, and no big banner', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
   world.focus = { ...BREAK, stretches: ['forward fold', 'cat-cow', 'cobra'] }
@@ -1750,7 +1750,11 @@ test('the break is two lines above the prompt: the break line, then its yoga, wi
 
   expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
   expect(await ui.find({ text: '🎯 Focus session over.' })).toBeDefined()
-  expect(await ui.find({ text: '🧘 YOGA, 5 breaths each: forward fold · cat-cow · cobra' })).toBeDefined()
+  expect(await ui.find({ text: '🧘 YOGA, 5 breaths each:' })).toBeDefined()
+
+  for (const stretch of ['forward fold', 'cat-cow', 'cobra']) {
+    expect(await ui.find({ text: `   • ${stretch}` })).toBeDefined()
+  }
 })
 
 test('/bod show break previews the break lines for a moment, and prompts still go through', async ($, on) => {
