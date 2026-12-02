@@ -241,6 +241,12 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       return ok(command === 'undo' ? 'Removed go for a walk · 0 sessions to use\n' : 'Cleared · 0 sessions to use\n')
     }
 
+    if (command === 'did' && e.argv[3] === 'nap') {
+      world.commands.push(e.argv.slice(2).join(' '))
+
+      return ok('What did you do? Pick one: /bod did walk\n')
+    }
+
     if (command === 'did' || command === 'tasks') {
       world.commands.push(e.argv.slice(2).join(' '))
 
@@ -253,7 +259,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
         world.focus = { ...world.focus, earned: (world.focus.earned ?? 0) + 1 }
       }
 
-      return ok("Today's tasks:\n[x] go for a walk\n")
+      return ok(command === 'did' ? '✅ go for a walk · 1 session to use\n' : "Today's tasks:\n[x] go for a walk\n")
     }
 
     if (command === 'recall' || command === 'log') {
@@ -1204,10 +1210,22 @@ test('/bod did and /bod tasks go to bod.py and show its checklist', async ($, on
   const world = fakeBod(on, clock, null)
   await $.session.start(SESSION)
 
-  for (const args of ['did walk', 'tasks']) {
-    expect((await $.command.run(BOD(args))).text).toContain('[x] go for a walk')
-    expect(world.commands).toContain(args)
-  }
+  expect((await $.command.run(BOD('did walk'))).text).toBe('✅ go for a walk · 1 session to use')
+  expect((await $.command.run(BOD('tasks'))).text).toContain('[x] go for a walk')
+  expect(world.commands).toEqual(expect.arrayContaining(['did walk', 'tasks']))
+})
+
+test('checking a task off plays the earned sound; a task that is not on the list does not', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  await $.command.run(BOD('did nap'))
+  await $.command.run(BOD('undo walk'))
+  expect(world.played).toEqual([])
+
+  await $.command.run(BOD('did walk'))
+  expect(world.played).toEqual(['/System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/A/Resources/AlertTones/Classic/Fanfare.m4r'])
 })
 
 const CHECKLIST = { ...FORM, requestId: 'bod-tasks' } as const
@@ -1356,6 +1374,7 @@ test('/bod focus with no session earned opens the checklist instead of asking ab
     text: 'Earn this session first: check off a task, then run the same /bod focus again.',
   })
   expect(world.opens[0]).toMatchObject({ id: 'bod-tasks', focus: true })
+  expect(world.played).toEqual(['/System/Library/Sounds/Basso.aiff'])
   expect(world.asked).toEqual([])
   expect(world.focus).toBeNull()
 })
@@ -1609,6 +1628,31 @@ test("/bod show break previews the background, then puts it back", async ($, on)
   await clock.advance(25_000)
 
   expect(world.backgrounds).toEqual(['on', 'off'])
+})
+
+test('the background turns golden yellow while no focus session is running, earned or not, and back once one starts', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'none', ends: null, goal: null, earned: 0, line: 'No focus session running.' }
+  await $.session.start(SESSION)
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['idle'])
+
+  await $.command.run(BOD('did walk'))
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['idle'])
+
+  await $.command.run(BOD('focus desk 60 fix the sorting bug'))
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['idle', 'off'])
+
+  world.focus = BREAK
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['idle', 'off', 'on'])
 })
 
 test('a Claude closed on the break puts the background back', async ($, on) => {

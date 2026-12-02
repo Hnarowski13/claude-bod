@@ -336,8 +336,10 @@ let countdownAsked: number | null = null
 // Whether this session is drawn in a terminal of its own, whose background
 // can change. A `claude -p` isn't: it would color the Claude that started it.
 let hasTerminal = false
-// Whether the terminal's background is the break's color now.
-let isBreakColored = false
+// The terminal's background now: the break's color ('on'), the color for no
+// focus session running ('idle'), or its own ('off').
+type Background = 'on' | 'idle' | 'off'
+let background: Background = 'off'
 // Stops the wrap-up music, while this session is the one playing it.
 let wrapUpMusic: AbortController | null = null
 
@@ -365,6 +367,19 @@ const AT_DESK = "Yes, I'm at my desk"
 const NOT_YET = 'Not yet'
 // How bod.py's refusal starts when no focus session is earned yet.
 const NOT_EARNED = 'Earn this session first:'
+// macOS's error sound when a focus session can't start for that, and the
+// iPhone's Fanfare alert tone (macOS keeps a copy) when a task checked off
+// earns one. If a macOS update moves it, nothing plays.
+const NOT_EARNED_SOUND = '/System/Library/Sounds/Basso.aiff'
+const EARNED_SOUND = '/System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/A/Resources/AlertTones/Classic/Fanfare.m4r'
+// How bod.py's answer starts when a task is checked off.
+const CHECKED_OFF = '✅'
+
+// Plays a sound file without waiting for it. A sound that can't play never
+// gets in the way.
+function playSound($: EngineInterface, file: string) {
+  void $.process.run(['afplay', file]).catch(() => undefined)
+}
 
 // `/bod focus 60 fix the sorting bug`: asks if she's at her desk, then bod.py
 // starts the session. Only a yes starts it. `/bod focus desk 60 <goal>` says
@@ -377,9 +392,13 @@ async function startFocus($: EngineInterface, args: string[]): Promise<string> {
 
   const refusal = await settings($, ['focus-check', ...rest])
 
-  // None earned yet: opens the checklist to earn one, where it can be drawn.
-  if (refusal.startsWith(NOT_EARNED) && (await openTasks($)).startsWith(TASKS_OPENED)) {
-    return `${NOT_EARNED} check off a task, then run the same /bod focus again.`
+  // None earned yet: an error sound, and the checklist to earn one, where it can be drawn.
+  if (refusal.startsWith(NOT_EARNED)) {
+    void playSound($, NOT_EARNED_SOUND)
+
+    if ((await openTasks($)).startsWith(TASKS_OPENED)) {
+      return `${NOT_EARNED} check off a task, then run the same /bod focus again.`
+    }
   }
 
   if (refusal !== '') {
@@ -453,19 +472,26 @@ function stopWrapUpMusic(focus: Focus | null | undefined, at: number) {
   }
 }
 
-// Colors the terminal's background for the break, or puts its own color back
-// (scripts/break-background.py). Only a change runs the script.
-async function colorBackground($: EngineInterface, isBreak: boolean) {
-  if (!hasTerminal || isBreak === isBreakColored) {
+// Colors the terminal's background for the break or for no session running,
+// or puts its own color back (scripts/break-background.py). Only a
+// change runs the script.
+async function colorBackground($: EngineInterface, wanted: Background) {
+  if (!hasTerminal || wanted === background) {
     return
   }
 
-  isBreakColored = isBreak
+  background = wanted
 
-  const background = `${$.plugin.root}/scripts/break-background.py`
+  const backgroundScript = `${$.plugin.root}/scripts/break-background.py`
 
-  await $.process.run(['python3', background, isBreak ? 'on' : 'off'], { timeoutMs: 5000 }).catch(() => undefined)
+  await $.process.run(['python3', backgroundScript, wanted], { timeoutMs: 5000 }).catch(() => undefined)
 }
+
+// No focus session running, and the break after the last one is over.
+const isIdle = (focus: Focus | null | undefined) => focus?.phase === 'none'
+
+const backgroundFor = (focus: Focus | null | undefined, at: number): Background =>
+  isOnBreak(focus, at) ? 'on' : isIdle(focus) ? 'idle' : 'off'
 
 // A focus session's break, a forced one, or the preview of one, until its time is up.
 const isOnBreak = (focus: Focus | null | undefined, at: number) =>
@@ -674,6 +700,10 @@ async function openTasks($: EngineInterface): Promise<string> {
 async function changeTasks($: EngineInterface, args: string[]): Promise<string> {
   const said = await settings($, args)
 
+  if (args[0] === 'did' && said.startsWith(CHECKED_OFF)) {
+    playSound($, EARNED_SOUND)
+  }
+
   await bod($, 'tick')
 
   return said
@@ -800,7 +830,7 @@ async function second($: EngineInterface) {
 
   stopWrapUpMusic(focus, at)
   // Not awaited: the countdowns below stay on time.
-  void colorBackground($, isOnBreak(focus, at))
+  void colorBackground($, backgroundFor(focus, at))
 
   if (focus?.phase === 'wrap-up' && focus.ends !== null && focus.ends > at && focus.ends - at <= COUNT_CLAIM_MS && countdownAsked !== focus.ends) {
     countdownAsked = focus.ends
@@ -1133,7 +1163,7 @@ export const register: Register = on => {
   // A Claude closed on the break gives its terminal's own color back. After a
   // /clear it's still open, and the next second colors it again.
   on('session.end', async ($, e, next) => {
-    await colorBackground($, false)
+    await colorBackground($, 'off')
 
     return next(e)
   }).catch(($, e, next) => next(e))
