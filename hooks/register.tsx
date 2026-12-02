@@ -336,9 +336,9 @@ let countdownAsked: number | null = null
 // Whether this session is drawn in a terminal of its own, whose background
 // can change. A `claude -p` isn't: it would color the Claude that started it.
 let hasTerminal = false
-// The terminal's background now: the break's color ('on'), the color for a
-// focus session still to earn, or its own ('off').
-type Background = 'on' | 'earn' | 'off'
+// The terminal's background now: the break's color ('on'), the color for no
+// focus session running ('idle'), or its own ('off').
+type Background = 'on' | 'idle' | 'off'
 let background: Background = 'off'
 // Stops the wrap-up music, while this session is the one playing it.
 let wrapUpMusic: AbortController | null = null
@@ -471,8 +471,8 @@ function stopWrapUpMusic(focus: Focus | null | undefined, at: number) {
   }
 }
 
-// Colors the terminal's background for the break or for a session still to
-// earn, or puts its own color back (scripts/break-background.py). Only a
+// Colors the terminal's background for the break or for no session running,
+// or puts its own color back (scripts/break-background.py). Only a
 // change runs the script.
 async function colorBackground($: EngineInterface, wanted: Background) {
   if (!hasTerminal || wanted === background) {
@@ -486,11 +486,11 @@ async function colorBackground($: EngineInterface, wanted: Background) {
   await $.process.run(['python3', backgroundScript, wanted], { timeoutMs: 5000 }).catch(() => undefined)
 }
 
-// No session running and none earned to start: one has to be earned first.
-const needsEarning = (focus: Focus | null | undefined) => focus?.phase === 'none' && focus.earned === 0
+// No focus session running, and the break after the last one is over.
+const isIdle = (focus: Focus | null | undefined) => focus?.phase === 'none'
 
 const backgroundFor = (focus: Focus | null | undefined, at: number): Background =>
-  isOnBreak(focus, at) ? 'on' : needsEarning(focus) ? 'earn' : 'off'
+  isOnBreak(focus, at) ? 'on' : isIdle(focus) ? 'idle' : 'off'
 
 // A focus session's break, a forced one, or the preview of one, until its time is up.
 const isOnBreak = (focus: Focus | null | undefined, at: number) =>

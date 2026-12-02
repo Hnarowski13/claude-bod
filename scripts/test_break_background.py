@@ -33,9 +33,9 @@ class ParentTerminal(unittest.TestCase):
 
 
 class Codes(unittest.TestCase):
-    def test_break_and_earn_set_their_colors_and_off_puts_the_terminal_back(self):
+    def test_break_and_idle_set_their_colors_and_off_puts_the_terminal_back(self):
         self.assertIn(break_background.BREAK_COLOR, break_background.CODES["on"])
-        self.assertIn(break_background.EARN_COLOR, break_background.CODES["earn"])
+        self.assertIn(break_background.IDLE_COLOR, break_background.CODES["idle"])
         self.assertEqual(break_background.CODES["off"], "\033]111\a")
 
 

@@ -1630,24 +1630,29 @@ test("/bod show break previews the background, then puts it back", async ($, on)
   expect(world.backgrounds).toEqual(['on', 'off'])
 })
 
-test("the background turns amber while a focus session needs earning, and back once one is earned", async ($, on) => {
+test('the background turns teal while no focus session is running, earned or not, and back once one starts', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
   world.focus = { phase: 'none', ends: null, goal: null, earned: 0, line: 'No focus session running.' }
   await $.session.start(SESSION)
   await clock.advance(6_000)
 
-  expect(world.backgrounds).toEqual(['earn'])
+  expect(world.backgrounds).toEqual(['idle'])
 
   await $.command.run(BOD('did walk'))
   await clock.advance(6_000)
 
-  expect(world.backgrounds).toEqual(['earn', 'off'])
+  expect(world.backgrounds).toEqual(['idle'])
 
-  world.focus = { ...BREAK, earned: 0 }
+  await $.command.run(BOD('focus desk 60 fix the sorting bug'))
   await clock.advance(6_000)
 
-  expect(world.backgrounds).toEqual(['earn', 'off', 'on'])
+  expect(world.backgrounds).toEqual(['idle', 'off'])
+
+  world.focus = BREAK
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['idle', 'off', 'on'])
 })
 
 test('a Claude closed on the break puts the background back', async ($, on) => {
