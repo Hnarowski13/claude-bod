@@ -951,9 +951,15 @@ function card({ Box, Button, Text }: Drawing, nudge: Nudge, at: number, press: P
 // How many breaths to hold each of the break's yoga stretches for.
 const STRETCH_BREATHS = 5
 
-// The break's yoga, on a line of its own; null outside a break.
+// The break's yoga in one line, for a refused prompt (a refusal can't break
+// lines); null outside a break.
 const yogaLine = (focus: Focus | null | undefined) =>
   focus?.stretches?.length ? `🧘 YOGA, ${STRETCH_BREATHS} breaths each: ${focus.stretches.join(' · ')}` : null
+
+// The same, a row each above the prompt: the heading, then one stretch per
+// row. Empty outside a break.
+const yogaRows = (focus: Focus | null | undefined) =>
+  focus?.stretches?.length ? [`🧘 YOGA, ${STRETCH_BREATHS} breaths each:`, ...focus.stretches.map(stretch => `   • ${stretch}`)] : []
 
 // How many rows the takeover box may count on. `maxRows` alone can be small
 // for a moment while the band is still empty (the box then flashed up as one
@@ -1353,7 +1359,7 @@ export const register: Register = on => {
     // bod.py's line for the focus session: time to wrap up, or why prompts are refused.
     const focus = shown?.focus?.line ?? null
     // On the break, its yoga goes under that line, where it's easy to see.
-    const yoga = focus === null ? null : yogaLine(shown?.focus)
+    const yoga = focus === null ? [] : yogaRows(shown?.focus)
 
     if (e.props.hasSurvey || shown === null || (shown.nudge === null && shown.stop === null && focus === null)) {
       bandFit.drew(0)
@@ -1376,8 +1382,8 @@ export const register: Register = on => {
     if (focus !== null) {
       rows.push(<Text color="warning">{focus}</Text>)
 
-      if (yoga !== null) {
-        rows.push(<Text bold color="success">{yoga}</Text>)
+      for (const row of yoga) {
+        rows.push(<Text bold color="success">{row}</Text>)
       }
     }
 
@@ -1385,7 +1391,7 @@ export const register: Register = on => {
     if (nudge !== null) {
       const press: Press = { go: () => void bod($, 'go'), swap: () => void bod($, 'swap'), done: () => void finish($), snooze: () => void bod($, 'snooze') }
       // Less the focus line's row and the yoga's, when they're up.
-      const boxRoom = room - (focus === null ? 0 : 1) - (yoga === null ? 0 : 1)
+      const boxRoom = room - (focus === null ? 0 : 1) - yoga.length
       const box = locks(nudge) ? card(elements, nudge, at, press, boxRoom, e.props.bodyColumns) : null
 
       bandFit.drew(box === null ? 0 : rows.length + box.rows)
