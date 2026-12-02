@@ -360,6 +360,8 @@ function refuse($: EngineInterface, reason: string, prompt: string) {
 const DESK_QUESTION = 'Are you at your desk?'
 const AT_DESK = "Yes, I'm at my desk"
 const NOT_YET = 'Not yet'
+// How bod.py's refusal starts when no focus session is earned yet.
+const NOT_EARNED = 'Earn this session first:'
 
 // `/bod focus 60 fix the sorting bug`: asks if she's at her desk, then bod.py
 // starts the session. Only a yes starts it. `/bod focus desk 60 <goal>` says
@@ -371,6 +373,11 @@ async function startFocus($: EngineInterface, args: string[]): Promise<string> {
   const rest = saidDesk ? args.slice(1) : args
 
   const refusal = await settings($, ['focus-check', ...rest])
+
+  // None earned yet: opens the checklist to earn one, where it can be drawn.
+  if (refusal.startsWith(NOT_EARNED) && (await openTasks($)).startsWith(TASKS_OPENED)) {
+    return `${NOT_EARNED} check off a task, then run the same /bod focus again.`
+  }
 
   if (refusal !== '') {
     return refusal
@@ -422,11 +429,22 @@ async function playWrapUpMusic($: EngineInterface) {
   await $.audio.play({ asset: WRAP_UP_MUSIC }, { shouldLoop: true, gain: WRAP_UP_MUSIC_GAIN, signal: wrapUpMusic.signal }).catch(() => undefined)
 }
 
-// Stops the music once wrap-up is over, or a forced break cuts it short.
+// `/bod hush`: bod.py keeps that this focus session has no wrap-up music.
+// The session playing it stops on its next tick; this one stops straight away.
+async function hush($: EngineInterface): Promise<string> {
+  const said = await settings($, ['hush'])
+  const reply = await bod($, 'tick')
+
+  stopWrapUpMusic(reply?.focus, reply?.now ?? 0)
+
+  return said
+}
+
+// Stops the music once wrap-up is over, `/bod hush` turns it off, or a forced break cuts it short.
 function stopWrapUpMusic(focus: Focus | null | undefined, at: number) {
   const isWrapUp = focus?.phase === 'wrap-up' && focus.ends !== null && focus.ends > at
 
-  if (!isWrapUp) {
+  if (!isWrapUp || focus.hushed) {
     wrapUpMusic?.abort()
     wrapUpMusic = null
   }
@@ -522,8 +540,9 @@ async function bod($: EngineInterface, command: Command, sessionId?: string): Pr
       void announce($, rest.sound)
     }
 
-    // That one session plays the wrap-up music too, so it only plays once.
-    if (rest.sound === 'wrap-up') {
+    // That one session plays the wrap-up music too, so it only plays once,
+    // unless `/bod hush` turned it off for this focus session.
+    if (rest.sound === 'wrap-up' && !focus?.hushed) {
       void playWrapUpMusic($)
     }
 
@@ -620,6 +639,7 @@ async function saveConfig($: EngineInterface) {
 // `/bod tasks`: today's checklist in a small pane above the prompt. Each
 // press is saved straight away, so there's nothing to Save at the end.
 const TASKS = 'bod-tasks'
+const TASKS_OPENED = "Today's tasks: each one you do earns a focus session (Esc to close)."
 
 async function openTasks($: EngineInterface): Promise<string> {
   const tasks = (await bod($, 'tick'))?.tasks ?? null
@@ -638,7 +658,7 @@ async function openTasks($: EngineInterface): Promise<string> {
     // As in openConfig: the keys only reach the pane once this command is done.
     $.clock.after(FOCUS_RETRY_MS, () => void $.ui.open(pane))
 
-    return "Today's tasks: each one you do earns a focus session (Esc to close)."
+    return TASKS_OPENED
   }
 
   await $.ui.close({ id: TASKS })
@@ -1097,8 +1117,8 @@ export const register: Register = on => {
 
     await $.command.register({
       name: 'bod',
-      description: 'Check off a task to earn a focus session (tasks for the list, or did <task>; undo <task> takes it back), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
-      argumentHint: '[tasks] [tasks clear] [did <task>] [undo <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
+      description: 'Check off a task to earn a focus session (tasks for the list, or did <task>; undo <task> takes it back), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), turn off its wrap-up music (hush), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
+      argumentHint: '[tasks] [tasks clear] [did <task>] [undo <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [hush] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
     })
 
     $.clock.every(POLL_MS, () => void poll($).catch(() => undefined))
@@ -1171,6 +1191,10 @@ export const register: Register = on => {
 
     if (setting === 'focus') {
       return { text: await startFocus($, args.slice(1)) }
+    }
+
+    if (setting === 'hush') {
+      return { text: await hush($) }
     }
 
     if (setting === 'show' && args[1] === 'break') {
