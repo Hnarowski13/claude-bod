@@ -70,6 +70,8 @@ Entry points:
                   Says why `focus` wouldn't start a session, or nothing when
                   it would. The mod runs it before asking if she's at her
                   desk. Changes nothing.
+  bod.py hush     `/bod hush`: no wrap-up music for the focus session that's
+                  running; the next one plays it again.
   bod.py tasks    `/bod tasks`: today's checklist of things that earn focus
                   sessions, and how many sessions she has to use.
   bod.py did <task>
@@ -845,6 +847,25 @@ def focus(args):
     print(said)
 
 
+def hush_music(state, now):
+    """`/bod hush`: no wrap-up music for the focus session that's running.
+    It's kept on the session itself, so the next one plays it again."""
+    phase, _ = focus_phase(state, now)
+    if phase not in ("working", "wrap-up"):
+        return "No wrap-up music to hush: no focus session is running."
+    state["focus"] = {**state["focus"], "hushed": True}
+    return "🤫 No wrap-up music this session. It plays again at the next one's wrap-up."
+
+
+def hush():
+    now = datetime.now().astimezone()
+    with locked():
+        state = load_state() or fresh_state(now)
+        said = hush_music(state, now)
+        save_state(state)
+    print(said)
+
+
 def focus_check(args):
     """Prints why a session wouldn't start, or nothing. Tries it on state that's never saved."""
     now = datetime.now().astimezone()
@@ -1331,6 +1352,7 @@ def view(state, now, settings=None, worked=None, merged=None):
                   "minutes": state["focus"]["minutes"] if phase != "none" else None,
                   "kindness": break_kindness(state, phase),
                   "earned": sessions_left(earned_today(state, now)),
+                  "hushed": bool(phase != "none" and state["focus"].get("hushed")),
                   "line": focus_line(phase, phase_ends, goal, bool(phase != "none" and state["focus"].get("recall")))},
         "tasks": {"rows": task_rows(state, now), "left": sessions_left(earned_today(state, now))},
         "locked": out_lock or cap_lock or focus_lock_text(phase, phase_ends),
@@ -1674,6 +1696,8 @@ if __name__ == "__main__":
         out(mode, sys.argv[2:])
     elif mode == "focus-check":
         focus_check(sys.argv[2:])
+    elif mode == "hush":
+        hush()
     elif mode in ("note", "recall", "log"):
         focus_record(mode, sys.argv[2:])
     elif mode == "settings":

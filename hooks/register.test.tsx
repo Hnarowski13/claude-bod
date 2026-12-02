@@ -284,6 +284,13 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       return ok(world.focusRefusal)
     }
 
+    if (command === 'hush') {
+      world.commands.push('hush')
+      world.focus = world.focus && { ...world.focus, hushed: true }
+
+      return ok('🤫 No wrap-up music this session.\n')
+    }
+
     if (command === 'focus') {
       world.commands.push(e.argv.slice(2).join(' '))
       world.focus = { phase: 'working', ends: clock.now() + 60 * 60 * 1000, goal: e.argv.slice(4).join(' '), minutes: Number(e.argv[3]), line: null }
@@ -1331,6 +1338,33 @@ test('the desk question is not asked when no focus session can start', async ($,
   expect(world.focus).toBeNull()
 })
 
+test('/bod focus with no session earned opens the checklist instead of asking about the desk', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.isWide = true
+  world.tasks = { rows: [{ name: 'walk', label: 'go for a walk', times: 0 }], left: 0 }
+  world.focusRefusal = 'Earn this session first: do one of these, then check it off.\n[ ] go for a walk\n'
+  await $.session.start(SESSION)
+
+  expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({
+    text: 'Earn this session first: check off a task, then run the same /bod focus again.',
+  })
+  expect(world.opens[0]).toMatchObject({ id: 'bod-tasks', focus: true })
+  expect(world.asked).toEqual([])
+  expect(world.focus).toBeNull()
+})
+
+test('/bod focus with no session earned says the checklist in text where it cannot be drawn', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.tasks = { rows: [{ name: 'walk', label: 'go for a walk', times: 0 }], left: 0 }
+  world.focusRefusal = 'Earn this session first: do one of these, then check it off.\n[ ] go for a walk\n'
+  await $.session.start(SESSION)
+
+  expect((await $.command.run(BOD('focus 60 fix the sorting bug'))).text).toContain('[ ] go for a walk')
+  expect(world.isPanelOpen).toBe(false)
+})
+
 test('the break is made an hour only on a yes, and it is asked once', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
@@ -1449,6 +1483,37 @@ test('the session that says to wrap up loops the elevator music until wrap-up en
 
   expect(world.isMusicOn).toBe(false)
   expect(world.clips).toHaveLength(1)
+})
+
+test('/bod hush stops the elevator music for the rest of wrap-up', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 300_000, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  world.focusSound = 'wrap-up'
+  await $.session.start(SESSION)
+  await clock.advance(5_000)
+
+  expect(world.isMusicOn).toBe(true)
+
+  expect((await $.command.run(BOD('hush'))).text).toBe('🤫 No wrap-up music this session.')
+  expect(world.commands).toContain('hush')
+  expect(world.isMusicOn).toBe(false)
+
+  await clock.advance(60_000)
+
+  expect(world.clips).toHaveLength(1)
+})
+
+test('a focus session hushed before its wrap-up says to wrap up but plays no music', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 300_000, goal: 'fix the sorting bug', line: "⏰ Time's up.", hushed: true }
+  world.focusSound = 'wrap-up'
+  await $.session.start(SESSION)
+  await clock.advance(5_000)
+
+  expect(world.spoken).toContain('Samantha: Time to wrap up')
+  expect(world.clips).toEqual([])
 })
 
 test('a forced break stops the elevator music', async ($, on) => {
