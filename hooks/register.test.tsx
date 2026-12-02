@@ -1437,6 +1437,16 @@ test('a long goal is cut short in the status line', async ($, on) => {
   expect(world.status).toContain(`${'a'.repeat(39)}…`)
 })
 
+test('a prompt sent on the break comes back with the yoga to do instead', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.', stretches: ['forward fold', 'cat-cow', 'cobra'] }
+  world.locked = 'Focus session over.'
+  await $.session.start(SESSION)
+
+  expect(await $.prompt.submit(PROMPT)).toEqual({ drop: '🧘 YOGA, 5 breaths each: forward fold · cat-cow · cobra' })
+})
+
 test('with no focus session running, prompts are refused but /bod still goes through', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)

@@ -1305,9 +1305,12 @@ export const register: Register = on => {
     }
 
     // Past today's hard cap on Claude time (nothing goes through until
-    // midnight), or no focus session running.
+    // midnight), or no focus session running. On the break, the yoga to do
+    // instead says it.
     if (reply.locked) {
-      return refuse($, `🛑 ${reply.locked}`, e.text)
+      const onBreak = reply.focus?.phase === 'break'
+
+      return refuse($, (onBreak ? yogaLine(reply.focus) : null) ?? `🛑 ${reply.locked}`, e.text)
     }
 
     if (!locks(reply.nudge)) {
