@@ -255,6 +255,9 @@ GENTLE = [
     ("a {} second chest opener, hands clasped behind you", 15, True),
     ("{} shoulder blade squeezes", 5, False),
     ("a {} second forward fold, arms hanging", 15, True),
+    ("a {} second cactus arms stretch, elbows bent and pressed back", 15, True),
+    ("a {} second neck stretch each side, a hand gently drawing your ear to your shoulder", 15, True),
+    ("{} standing chin tucks, back of your head toward a wall", 10, False),
     # Nothing to count: no {}, so its number is never shown.
     ("do whatever feels natural", 1, False),
 ]
