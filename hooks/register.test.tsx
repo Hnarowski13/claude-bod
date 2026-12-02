@@ -1225,7 +1225,7 @@ test('checking a task off plays the earned sound; a task that is not on the list
   expect(world.played).toEqual([])
 
   await $.command.run(BOD('did walk'))
-  expect(world.played).toEqual(['/System/Library/Sounds/Hero.aiff'])
+  expect(world.played).toEqual(['/System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/A/Resources/AlertTones/Classic/Fanfare.m4r'])
 })
 
 const CHECKLIST = { ...FORM, requestId: 'bod-tasks' } as const

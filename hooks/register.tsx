@@ -367,10 +367,11 @@ const AT_DESK = "Yes, I'm at my desk"
 const NOT_YET = 'Not yet'
 // How bod.py's refusal starts when no focus session is earned yet.
 const NOT_EARNED = 'Earn this session first:'
-// macOS's error sound when a focus session can't start for that, and a
-// happier one when a task checked off earns one.
+// macOS's error sound when a focus session can't start for that, and the
+// iPhone's Fanfare alert tone (macOS keeps a copy) when a task checked off
+// earns one. If a macOS update moves it, nothing plays.
 const NOT_EARNED_SOUND = '/System/Library/Sounds/Basso.aiff'
-const EARNED_SOUND = '/System/Library/Sounds/Hero.aiff'
+const EARNED_SOUND = '/System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/A/Resources/AlertTones/Classic/Fanfare.m4r'
 // How bod.py's answer starts when a task is checked off.
 const CHECKED_OFF = '✅'
 
