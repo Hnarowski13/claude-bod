@@ -50,6 +50,8 @@ export type Focus = {
   line: string | null
   /** The kind thing in the break's banner; null outside a break. */
   kindness?: string | null
+  /** The yoga stretches in the break's banner, a different set each break; null outside a break. */
+  stretches?: string[] | null
 }
 
 /** Today's checklist: each task and how many times she's done it, and the sessions left to use. */

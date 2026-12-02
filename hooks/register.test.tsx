@@ -1730,6 +1730,25 @@ test('the break counts down in the status line', async ($, on) => {
   expect(await ui.find({ text: /take your break/ })).toBeDefined()
 })
 
+test('the break banner has its yoga stretches when there is room for them', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { ...BREAK, kindness: 'sip some water', stretches: ['downward dog', 'low lunge, each side', 'forward fold'] }
+  await $.session.start(SESSION)
+  await clock.advance(1000)
+  // One row more than the banner without them.
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 9 }, surface: 'terminal' })
+
+  expect(await ui.find({ text: '🧘 5 breaths each: downward dog · low lunge, each side · forward fold' })).toBeDefined()
+  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
+
+  // With a row less, the banner keeps its letters and leaves the stretches out.
+  const short = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 8 }, surface: 'terminal' })
+
+  expect(await short.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
+  expect(await short.find({ text: /breaths each/ })).toBeUndefined()
+})
+
 test('the break gets a big banner with something kind, and one line where it does not fit', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
