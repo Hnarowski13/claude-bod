@@ -168,6 +168,7 @@ DEFAULT_TASKS = {
     "walk": "go for a walk",
     "guitar": "play guitar",
     "journal": "journal",
+    "pt": "PT exercises",
     "freebie": "freebie sesh",
 }
 # The tasks that only count once a day; the rest can be done again and again.
