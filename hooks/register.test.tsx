@@ -1630,7 +1630,7 @@ test("/bod show break previews the background, then puts it back", async ($, on)
   expect(world.backgrounds).toEqual(['on', 'off'])
 })
 
-test('the background turns teal while no focus session is running, earned or not, and back once one starts', async ($, on) => {
+test('the background turns red while no focus session is running, earned or not, and back once one starts', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
   world.focus = { phase: 'none', ends: null, goal: null, earned: 0, line: 'No focus session running.' }
