@@ -222,7 +222,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     if (command === 'show') {
       world.commands.push(e.argv.slice(2).join(' '))
 
-      return ok(JSON.stringify({ phase: 'break', ends: clock.now() + 20_000, goal: null, minutes: null, line: '🎯 Focus session over: take your break.', kindness: 'sip some water' }))
+      return ok(JSON.stringify({ phase: 'break', ends: clock.now() + 20_000, goal: null, minutes: null, line: '🎯 Focus session over.', kindness: 'sip some water' }))
     }
 
     if (command === 'note') {
@@ -1549,7 +1549,7 @@ test('when the break starts, the elevator music gives way to the break music, wh
   await $.session.start(SESSION)
   await clock.advance(5_000)
 
-  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.' }
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.' }
   world.focusSound = 'break'
   await clock.advance(6_000)
 
@@ -1570,7 +1570,7 @@ test('when the break starts, the elevator music gives way to the break music, wh
 test('/bod hush stops the break music too', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
-  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.' }
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.' }
   world.focusSound = 'break'
   await $.session.start(SESSION)
   await clock.advance(5_000)
@@ -1619,7 +1619,7 @@ test('a session that is not the one counting stays quiet', async ($, on) => {
   expect(world.spoken).toEqual([])
 })
 
-const BREAK: Focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.' }
+const BREAK: Focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.' }
 
 test("the terminal's background changes for the break, and back once it's over", async ($, on) => {
   const clock = mock.clock(on, { now: START })
@@ -1720,14 +1720,27 @@ test('a session with no terminal of its own never changes the background', async
 test('the break counts down in the status line', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
-  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.' }
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.' }
   await $.session.start(SESSION)
   await clock.advance(1000)
 
   expect(world.status).toMatch(/^☕ break: 9:59 left/)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-  expect(await ui.find({ text: /take your break/ })).toBeDefined()
+  expect(await ui.find({ text: /Focus session over/ })).toBeDefined()
+})
+
+test('where the banner does not fit, the yoga gets a line of its own under the break line', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { ...BREAK, kindness: 'sip some water', stretches: ['forward fold', 'cat-cow', 'cobra'] }
+  await $.session.start(SESSION)
+  await clock.advance(1000)
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 3, bodyColumns: 90 }, surface: 'terminal' })
+
+  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
+  expect(await ui.find({ text: '🎯 Focus session over.' })).toBeDefined()
+  expect(await ui.find({ text: '🧘 YOGA, 5 breaths each: forward fold · cat-cow · cobra' })).toBeDefined()
 })
 
 test('the break banner has its yoga stretches when there is room for them', async ($, on) => {
@@ -1739,7 +1752,7 @@ test('the break banner has its yoga stretches when there is room for them', asyn
   // One row more than the banner without them.
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 9 }, surface: 'terminal' })
 
-  expect(await ui.find({ text: '🧘 5 breaths each: downward dog · low lunge, each side · forward fold' })).toBeDefined()
+  expect(await ui.find({ text: '🧘 YOGA, 5 breaths each: downward dog · low lunge, each side · forward fold' })).toBeDefined()
   expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
 
   // With a row less, the banner keeps its letters and leaves the stretches out.
@@ -1752,7 +1765,7 @@ test('the break banner has its yoga stretches when there is room for them', asyn
 test('the break gets a big banner with something kind, and one line where it does not fit', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
-  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.', kindness: 'sip some water' }
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.', kindness: 'sip some water' }
   await $.session.start(SESSION)
   await clock.advance(1000)
   // Frame 2 + letters 3 + kindness 1 + time left 1 + line 1 = 8 rows.
@@ -1761,7 +1774,7 @@ test('the break gets a big banner with something kind, and one line where it doe
   expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
   expect(await ui.find({ text: '💛 sip some water' })).toBeDefined()
   expect(await ui.find({ text: '☕ 9:59 left' })).toBeDefined()
-  expect(await ui.find({ text: /take your break/ })).toBeDefined()
+  expect(await ui.find({ text: /Focus session over/ })).toBeDefined()
 
   await clock.advance(60_000)
 
@@ -1770,7 +1783,7 @@ test('the break gets a big banner with something kind, and one line where it doe
   const short = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 7, bodyColumns: 90 }, surface: 'terminal' })
 
   expect(await short.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
-  expect(await short.find({ text: /take your break/ })).toBeDefined()
+  expect(await short.find({ text: /Focus session over/ })).toBeDefined()
 })
 
 test('/bod show break previews the banner for a moment, and prompts still go through', async ($, on) => {
@@ -1795,12 +1808,12 @@ test('/bod show break previews the banner for a moment, and prompts still go thr
 test('a nudge on the break takes the banner down to one line', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, { kind: 'move', text: '10 squats', seconds: null })
-  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over: take your break.', kindness: 'sip some water' }
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.', kindness: 'sip some water' }
   await $.session.start(SESSION)
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 20 }, surface: 'terminal' })
 
   expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
-  expect(await ui.find({ text: /take your break/ })).toBeDefined()
+  expect(await ui.find({ text: /Focus session over/ })).toBeDefined()
   expect(await ui.find({ key: 'go' })).toBeDefined()
 })
 
