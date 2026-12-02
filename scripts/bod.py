@@ -43,7 +43,7 @@ Entry points:
                   Puts that nudge on show right now, to try the band out
                   without waiting for a timer.
   bod.py show break
-                  `/bod show break`: what the break's banner would say, as
+                  `/bod show break`: what the break's lines would say, as
                   JSON, for the mod to preview. Changes nothing.
   bod.py level gentle | chair | taichi | easy | medium | hard
                   How much exercise each nudge asks for: one gentle
@@ -176,7 +176,7 @@ DEFAULT_TASKS = {
 }
 # The tasks that only count once a day; the rest can be done again and again.
 ONCE_A_DAY = ("freebie",)
-# How long `/bod show break` keeps its preview of the break's banner up.
+# How long `/bod show break` keeps its preview of the break up.
 PREVIEW_SECONDS = 20
 # How close to the end of wrap-up a session may claim its spoken countdown,
 # which starts 25 seconds before the end: a little early, so "10" is said on
@@ -532,17 +532,8 @@ def focus_line(phase, ends, goal):
     return f"🎯 {lock}" if lock else None
 
 
-def break_kindness(state, phase):
-    """The kind thing in the break's banner: one of COMPASSION, the same in
-    every session for the whole break. None outside a break."""
-    if phase != "break":
-        return None
-    started = datetime.fromisoformat(state["focus"]["started"])
-    return COMPASSION[int(started.timestamp()) % len(COMPASSION)]
-
-
 def break_stretches(state, phase):
-    """The yoga in the break's banner: STRETCHES_PER_BREAK of YOGA, picked by
+    """The break's yoga: STRETCHES_PER_BREAK of YOGA, picked by
     when the session started, so it's the same in every Claude for the whole
     break and a different set next time. None outside a break."""
     if phase != "break":
@@ -1206,7 +1197,7 @@ def hook():
 def advance(state, now, worked_today=lambda now: today(now)[0], settings=None, asked=False):
     """Put the next nudge on show once one is due and nothing else is showing.
     On a focus session's break none goes up, and one put off with "not now"
-    waits for its end, so the banner has the band, unless she `asked` for it."""
+    waits for its end, unless she `asked` for it."""
     settings = {**DEFAULT_SETTINGS, **(settings or load_settings())}
     if state["stop"] and state["stop"]["date"] != now.date().isoformat():
         state["stop"] = None
@@ -1397,10 +1388,9 @@ def view(state, now, settings=None, worked=None, merged=None):
         "skips": skips_today(state, now),
         "merged": {"count": merged, "cap": DAILY_PR_CAP} if merged is not None else None,
         "focus": {"phase": "out", "ends": ms(out_until), "goal": state["out"]["activity"], "minutes": None,
-                  "kindness": None, "line": f"🚶 {out_lock}"} if out_until else
+                  "line": f"🚶 {out_lock}"} if out_until else
                  {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
                   "minutes": state["focus"]["minutes"] if phase != "none" else None,
-                  "kindness": break_kindness(state, phase),
                   "stretches": break_stretches(state, phase),
                   "earned": sessions_left(earned_today(state, now)),
                   "hushed": bool(phase != "none" and state["focus"].get("hushed")),
@@ -1514,8 +1504,8 @@ def show(kind):
 
 
 def show_break():
-    """The break's banner as the mod draws it, up for PREVIEW_SECONDS, its
-    line the one a break starting now would have. No break starts."""
+    """The break as the mod draws it, up for PREVIEW_SECONDS, its line the
+    one a break starting now would have. No break starts."""
     now = datetime.now().astimezone()
     print(json.dumps({
         "phase": "break",
@@ -1523,7 +1513,6 @@ def show_break():
         "goal": None,
         "minutes": None,
         "line": focus_line("break", now + timedelta(minutes=FOCUS_BREAK_MINUTES), None),
-        "kindness": compassion(int(now.timestamp())),
         "stretches": stretches_for(now),
     }))
 

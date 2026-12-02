@@ -48,9 +48,7 @@ export type Focus = {
   hushed?: boolean
   /** The band's line: time to wrap up, or why prompts are refused; null while the session runs. */
   line: string | null
-  /** The kind thing in the break's banner; null outside a break. */
-  kindness?: string | null
-  /** The yoga stretches in the break's banner, a different set each break; null outside a break. */
+  /** The yoga stretches for the break, a different set each break; null outside a break. */
   stretches?: string[] | null
 }
 

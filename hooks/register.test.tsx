@@ -222,7 +222,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     if (command === 'show') {
       world.commands.push(e.argv.slice(2).join(' '))
 
-      return ok(JSON.stringify({ phase: 'break', ends: clock.now() + 20_000, goal: null, minutes: null, line: '🎯 Focus session over.', kindness: 'sip some water' }))
+      return ok(JSON.stringify({ phase: 'break', ends: clock.now() + 20_000, goal: null, minutes: null, line: '🎯 Focus session over.', stretches: ['forward fold', 'cat-cow', 'cobra'] }))
     }
 
     if (command === 'note') {
@@ -1740,90 +1740,47 @@ test('the break counts down in the status line', async ($, on) => {
   expect(await ui.find({ text: /Focus session over/ })).toBeDefined()
 })
 
-test('where the banner does not fit, the yoga gets a line of its own under the break line', async ($, on) => {
+test('the break is two lines above the prompt: the break line, then its yoga, with no big banner', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
-  world.focus = { ...BREAK, kindness: 'sip some water', stretches: ['forward fold', 'cat-cow', 'cobra'] }
+  world.focus = { ...BREAK, stretches: ['forward fold', 'cat-cow', 'cobra'] }
   await $.session.start(SESSION)
   await clock.advance(1000)
-  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 3, bodyColumns: 90 }, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 20 }, surface: 'terminal' })
 
   expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
   expect(await ui.find({ text: '🎯 Focus session over.' })).toBeDefined()
   expect(await ui.find({ text: '🧘 YOGA, 5 breaths each: forward fold · cat-cow · cobra' })).toBeDefined()
 })
 
-test('the break banner has its yoga stretches when there is room for them', async ($, on) => {
-  const clock = mock.clock(on, { now: START })
-  const world = fakeBod(on, clock, null)
-  world.focus = { ...BREAK, kindness: 'sip some water', stretches: ['downward dog', 'low lunge, each side', 'forward fold'] }
-  await $.session.start(SESSION)
-  await clock.advance(1000)
-  // One row more than the banner without them.
-  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 9 }, surface: 'terminal' })
-
-  expect(await ui.find({ text: '🧘 YOGA, 5 breaths each: downward dog · low lunge, each side · forward fold' })).toBeDefined()
-  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
-
-  // With a row less, the banner keeps its letters and leaves the stretches out.
-  const short = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 8 }, surface: 'terminal' })
-
-  expect(await short.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
-  expect(await short.find({ text: /breaths each/ })).toBeUndefined()
-})
-
-test('the break gets a big banner with something kind, and one line where it does not fit', async ($, on) => {
-  const clock = mock.clock(on, { now: START })
-  const world = fakeBod(on, clock, null)
-  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.', kindness: 'sip some water' }
-  await $.session.start(SESSION)
-  await clock.advance(1000)
-  // Frame 2 + letters 3 + kindness 1 + time left 1 + line 1 = 8 rows.
-  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 8 }, surface: 'terminal' })
-
-  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
-  expect(await ui.find({ text: '💛 sip some water' })).toBeDefined()
-  expect(await ui.find({ text: '☕ 9:59 left' })).toBeDefined()
-  expect(await ui.find({ text: /Focus session over/ })).toBeDefined()
-
-  await clock.advance(60_000)
-
-  expect(await ui.find({ text: '☕ 8:59 left' })).toBeDefined()
-
-  const short = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 7, bodyColumns: 90 }, surface: 'terminal' })
-
-  expect(await short.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
-  expect(await short.find({ text: /Focus session over/ })).toBeDefined()
-})
-
-test('/bod show break previews the banner for a moment, and prompts still go through', async ($, on) => {
+test('/bod show break previews the break lines for a moment, and prompts still go through', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
   await $.session.start(SESSION)
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 8 }, surface: 'terminal' })
 
-  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
-  expect((await $.command.run(BOD('show break'))).text).toContain('up for 20 seconds')
+  expect(await ui.find({ text: /Focus session over/ })).toBeUndefined()
+  expect((await $.command.run(BOD('show break'))).text).toBe("👀 Break preview, up for 20 seconds in this Claude. It's not a real break.")
   expect(world.commands).toContain('show break')
-  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
-  expect(await ui.find({ text: '💛 sip some water' })).toBeDefined()
+  expect(await ui.find({ text: /Focus session over/ })).toBeDefined()
+  expect(await ui.find({ text: /🧘 YOGA/ })).toBeDefined()
   expect(await $.prompt.submit(PROMPT)).toEqual({ text: 'fix the bug' })
   // A poll doesn't take it down early.
   await clock.advance(10_000)
-  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeDefined()
+  expect(await ui.find({ text: /Focus session over/ })).toBeDefined()
   await clock.advance(11_000)
-  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
+  expect(await ui.find({ text: /Focus session over/ })).toBeUndefined()
 })
 
-test('a nudge on the break takes the banner down to one line', async ($, on) => {
+test('a nudge on the break shows under the break lines', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, { kind: 'move', text: '10 squats', seconds: null })
-  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.', kindness: 'sip some water' }
+  world.focus = { ...BREAK, stretches: ['forward fold', 'cat-cow', 'cobra'] }
   await $.session.start(SESSION)
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 20 }, surface: 'terminal' })
 
-  expect(await ui.find({ text: /█▀▄ █▀▄/ })).toBeUndefined()
   expect(await ui.find({ text: /Focus session over/ })).toBeDefined()
+  expect(await ui.find({ text: /🧘 YOGA/ })).toBeDefined()
   expect(await ui.find({ key: 'go' })).toBeDefined()
 })
 

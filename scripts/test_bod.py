@@ -562,12 +562,12 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(self.run_bod("tick", path)["nudge"]["kind"], "kind")
             self.assertEqual(self.run_bod("show", path, "check")["nudge"]["kind"], "check")
 
-    def test_show_break_previews_the_banner_and_changes_nothing(self):
+    def test_show_break_previews_the_break_and_changes_nothing(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "state.json")
             shown = self.run_bod("show", path, "break")
             self.assertEqual(shown["phase"], "break")
-            self.assertIn(shown["kindness"], bod.COMPASSION)
+            self.assertEqual(len(shown["stretches"]), 3)
             self.assertEqual(shown["line"], "🎯 Focus session over.")
             self.assertFalse(os.path.exists(path))
 
@@ -984,13 +984,6 @@ class Focus(unittest.TestCase):
         self.assertIsNone(bod.view(state, NOW - minutes(1))["focus"]["stretches"])
         sets = {tuple(bod.stretches_for(NOW + minutes(90 * n))) for n in range(5)}
         self.assertGreater(len(sets), 1)
-
-    def test_the_break_has_one_kind_thing_and_keeps_it(self):
-        state = focusing(working(), started=NOW - minutes(65))
-        kindness = bod.view(state, NOW)["focus"]["kindness"]
-        self.assertIn(kindness, bod.COMPASSION)
-        self.assertEqual(bod.view(state, NOW + minutes(9))["focus"]["kindness"], kindness)
-        self.assertIsNone(bod.view(state, NOW - minutes(1))["focus"]["kindness"])
 
     def test_no_nudge_goes_up_on_the_break_until_it_is_over(self):
         state = focusing(working(move=11, music=61), started=NOW - minutes(66))
