@@ -43,12 +43,14 @@ import type { Focus, Form, Nudge, Reply, Setting, View } from '../types'
 const POLL_MS = 5000
 const SOUND = '/System/Library/Sounds/Glass.aiff'
 // What's said out loud when a focus session's time is up (wrap up), with one
-// minute of wrap-up left, and when its break starts, and the macOS voice that says it.
+// minute of wrap-up left, when its break starts and when the break is over,
+// and the macOS voice that says it.
 const FOCUS_VOICE = 'Samantha'
 const FOCUS_WORDS = {
   'wrap-up': { voice: FOCUS_VOICE, text: 'Time to wrap up' },
   'last-minute': { voice: FOCUS_VOICE, text: 'One minute left to wrap up' },
   break: { voice: 'Daniel', text: 'Time to take your break. Have a nice break, take a deep breath, and give yourself a hug' },
+  'break-over': { voice: 'Daniel', text: 'Break is over, game time baby' },
 } as const
 // Samantha counts down from this number at the end of wrap-up. She takes about
 // 2 seconds to say each one, and they queue, so they're set further apart than
@@ -62,6 +64,7 @@ const FOCUS_SOUNDS = {
   'wrap-up': '/System/Library/Sounds/Sosumi.aiff',
   'last-minute': '/System/Library/Sounds/Ping.aiff',
   break: '/System/Library/Sounds/Blow.aiff',
+  'break-over': '/System/Library/Sounds/Funk.aiff',
 } as const
 // The elevator music that loops quietly through wrap-up (made by
 // sounds/make-wrap-up.py), and how loud: the countdown has to be heard over it.

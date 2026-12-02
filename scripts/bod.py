@@ -159,6 +159,9 @@ FOCUS_DEFAULT_MINUTES = 60
 WRAP_UP_MINUTES = 5
 # A sound this long before wrap-up ends, so the break doesn't catch her mid-sentence.
 LAST_MINUTE_SECONDS = 60
+# How long after a focus session's break ends "break is over" may still be
+# said: later than this (a laptop asleep, say) it would only be a surprise.
+BREAK_OVER_SECONDS = 120
 FOCUS_BREAK_MINUTES = 10
 # What earns focus sessions, as {what she types after `/bod did`: the task}.
 # Each one done earns a session of any length, and all of it resets at
@@ -798,13 +801,16 @@ def start_focus(state, now, args):
 def focus_sound(state, now):
     """On a tick: the sound that should play now, once each across every
     session, or None: "wrap-up" when wrap-up starts, "last-minute" with
-    LAST_MINUTE_SECONDS of it left, and "break" when the break starts. Each
+    LAST_MINUTE_SECONDS of it left, "break" when the break starts, and
+    "break-over" when it ends (see break_over). Each
     tick runs under the state lock, so only the first session to see the
     change rings."""
     # Nothing to call her back for on a forced break.
     if out_ends(state, now):
         return None
     phase, ends = focus_phase(state, now)
+    if phase == "none":
+        return break_over(state, now)
     if phase not in ("wrap-up", "break"):
         return None
     moment = phase
@@ -817,6 +823,21 @@ def focus_sound(state, now):
     order = ("wrap-up", "last-minute", "countdown", "break")
     rang.extend(m for m in order[:order.index(moment) + 1] if m not in rang)
     return moment
+
+
+def break_over(state, now):
+    """"break-over" once, right after a focus session's break ends, or None:
+    with no session, once it's been said, or more than BREAK_OVER_SECONDS late."""
+    focus = state.get("focus")
+    if not focus:
+        return None
+    break_ends = (datetime.fromisoformat(focus["started"])
+                  + timedelta(minutes=focus["minutes"] + WRAP_UP_MINUTES + FOCUS_BREAK_MINUTES))
+    rang = focus.setdefault("rang", [])
+    if "break-over" in rang or now - break_ends > timedelta(seconds=BREAK_OVER_SECONDS):
+        return None
+    rang.append("break-over")
+    return "break-over"
 
 
 def claim_countdown(state, now):

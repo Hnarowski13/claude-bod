@@ -57,7 +57,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     // Whether bod.py lets this session count down the end of wrap-up.
     isCounter: true,
     // What the next tick says to play for the focus session, as bod.py would; cleared once said.
-    focusSound: null as 'wrap-up' | 'last-minute' | 'break' | null,
+    focusSound: null as 'wrap-up' | 'last-minute' | 'break' | 'break-over' | null,
     hasBeeped: false,
     // Wide enough for the engine to place a panel the mod opens on its own.
     isWide: false,
@@ -317,7 +317,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       world.tickIds.push(tickId)
     }
 
-    const said: { bodyQuestion?: boolean; took?: number; beep?: boolean; countdown?: boolean; sound?: 'wrap-up' | 'last-minute' | 'break' } = {}
+    const said: { bodyQuestion?: boolean; took?: number; beep?: boolean; countdown?: boolean; sound?: 'wrap-up' | 'last-minute' | 'break' | 'break-over' } = {}
     const { nudge } = world
 
     if (command === 'swap' && nudge && nudge.kind === 'move' && nudge.started === null) {
@@ -561,11 +561,14 @@ test('a focus session says when to wrap up, when one minute of it is left, and w
   await clock.advance(10_000)
   world.focusSound = 'break'
   await clock.advance(10_000)
+  world.focusSound = 'break-over'
+  await clock.advance(10_000)
 
   expect(world.spoken).toEqual([
     'Samantha: Time to wrap up',
     'Samantha: One minute left to wrap up',
     'Daniel: Time to take your break. Have a nice break, take a deep breath, and give yourself a hug',
+    'Daniel: Break is over, game time baby',
   ])
   expect(world.played).toEqual([])
 })
@@ -582,11 +585,14 @@ test('a focus session plays a sound for each when the words cannot be spoken', a
   await clock.advance(10_000)
   world.focusSound = 'break'
   await clock.advance(10_000)
+  world.focusSound = 'break-over'
+  await clock.advance(10_000)
 
   expect(world.played).toEqual([
     '/System/Library/Sounds/Sosumi.aiff',
     '/System/Library/Sounds/Ping.aiff',
     '/System/Library/Sounds/Blow.aiff',
+    '/System/Library/Sounds/Funk.aiff',
   ])
 })
 

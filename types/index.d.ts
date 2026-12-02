@@ -69,7 +69,7 @@ export type Reply = View & {
   /** After countdown: this session is the one that counts down the end of wrap-up out loud. */
   countdown?: boolean
   /** After tick: a focus session just reached wrap-up, its last minute or its break, and this session says so out loud. */
-  sound?: 'wrap-up' | 'last-minute' | 'break'
+  sound?: 'wrap-up' | 'last-minute' | 'break' | 'break-over'
   /** After tick: this session is the one that asks her if the break should be an hour. */
   bodyQuestion?: boolean
 }
