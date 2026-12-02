@@ -1101,7 +1101,15 @@ class Focus(unittest.TestCase):
         self.assertIsNone(bod.focus_sound(state, NOW + minutes(4) + timedelta(seconds=30)))
         self.assertEqual(bod.focus_sound(state, NOW + minutes(5)), "break")
         self.assertIsNone(bod.focus_sound(state, NOW + minutes(6)))
-        self.assertIsNone(bod.focus_sound(state, NOW + minutes(15)))
+        self.assertEqual(bod.focus_sound(state, NOW + minutes(15)), "break-over")
+        self.assertIsNone(bod.focus_sound(state, NOW + minutes(16)))
+
+    def test_break_over_is_never_said_late(self):
+        state = focusing(working(), started=NOW - minutes(60))
+        self.assertEqual(bod.focus_sound(state, NOW + minutes(17)), "break-over")
+        state = focusing(working(), started=NOW - minutes(60))
+        self.assertIsNone(bod.focus_sound(state, NOW + minutes(17) + timedelta(seconds=1)))
+        self.assertIsNone(bod.focus_sound(focusing(working(), started=NOW - minutes(60 * 5)), NOW))
 
     def test_a_sound_skipped_past_never_rings_late(self):
         state = focusing(working(), started=NOW - minutes(60))
