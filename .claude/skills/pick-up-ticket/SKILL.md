@@ -133,14 +133,13 @@ Add or update a test when behaviour changes.
 **`risk:medium`, `risk:high`, unlabeled:** stop. Hand back with what changed
 in terms she'll notice, what verification ran, how complex it was (one line
 if simple; name what makes it tricky if not), the `Size:` line and the PR
-link. Tell her how to try it before merging, in a new terminal tab:
-
-```bash
-claude --plugin-dir ~/Projects/claude-bod/.claude/worktrees/issue-<n>-<slug>
-```
-
-then `python3 ~/Projects/claude-bod/.claude/worktrees/issue-<n>-<slug>/scripts/bod.py show <plank|move|stand|kind>`
-for anything on screen. Turn the tab blue (`... ticket-tab-color ready`) and
+link. Never tell her to open a new terminal tab and start a Claude to try
+it (`claude --plugin-dir …`): she always has two open and the cap is two, so
+she can't. Show her instead: quote the exact new text, play a new sound
+yourself, or preview a nudge in her open Claudes with
+`python3 ~/Projects/claude-bod/.claude/worktrees/issue-<n>-<slug>/scripts/bod.py show <plank|move|stand|kind>`.
+For anything she can only see in the real thing, offer to merge so she can
+`/reload-plugins` and try it, and change it again right after if she wants. Turn the tab blue (`... ticket-tab-color ready`) and
 leave the worktree in place. Changes she asks for go to the same PR without
 asking; put the risk color back while working.
 
