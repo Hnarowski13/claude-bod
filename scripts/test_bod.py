@@ -944,11 +944,11 @@ class HardCap(unittest.TestCase):
 
 
 class Focus(unittest.TestCase):
-    def test_no_session_refuses_prompts_and_says_how_to_start_one(self):
+    def test_no_session_refuses_prompts_and_says_only_how_to_earn_one(self):
         shown = bod.view(working(), NOW)
         self.assertEqual(shown["focus"]["phase"], "none")
         self.assertIsNone(shown["focus"]["goal"])
-        self.assertIn("/bod focus", shown["locked"])
+        self.assertEqual(shown["locked"], "No focus session running. Earn one first /bod did <thing>")
         self.assertIn(shown["locked"], shown["focus"]["line"])
 
     def test_during_the_session_prompts_go_through(self):
@@ -1013,7 +1013,7 @@ class Focus(unittest.TestCase):
     def test_after_the_break_a_new_session_is_needed(self):
         shown = bod.view(focusing(working(), started=NOW - minutes(75)), NOW)
         self.assertEqual(shown["focus"]["phase"], "none")
-        self.assertIn("/bod focus", shown["locked"])
+        self.assertIn("/bod did", shown["locked"])
 
     def test_start_with_minutes_and_a_goal(self):
         state = earning(working())

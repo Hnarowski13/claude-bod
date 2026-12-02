@@ -548,7 +548,7 @@ def stretches_for(started):
 def focus_lock_text(phase, ends):
     """Why a prompt is refused for want of a focus session, or None when it may go through."""
     if phase == "none":
-        return f"No focus session running. Earn one first (/bod tasks), then start it on purpose: {FOCUS_HOW}."
+        return "No focus session running. Earn one first /bod did <thing>"
     if phase == "break":
         return "Focus session over."
     return None
