@@ -749,6 +749,19 @@ async function changeTasks($: EngineInterface, args: string[]): Promise<string> 
   return said
 }
 
+// Checks a task off, then starts a focus session with what's left. When the
+// task isn't checked off (not on the list, or today's freebie is used), no
+// session is started and only that is said.
+async function didThenFocus($: EngineInterface, didArgs: string[], focusArgs: string[]): Promise<string> {
+  const checked = await changeTasks($, didArgs)
+
+  if (!checked.startsWith(CHECKED_OFF)) {
+    return checked
+  }
+
+  return `${checked}\n${await startFocus($, focusArgs)}`
+}
+
 async function pressTask($: EngineInterface, args: string[]) {
   const said = await changeTasks($, args)
 
@@ -1217,6 +1230,14 @@ export const register: Register = on => {
     // and `/bod tasks clear` change it without opening it.
     if (setting === 'tasks' && args.length === 1) {
       return { text: await openTasks($) }
+    }
+
+    // `/bod did clean focus 30 work on tms`: checks the task off, then starts
+    // the focus session it earned, in one command.
+    const focusAt = args.indexOf('focus')
+
+    if (setting === 'did' && focusAt > 1) {
+      return { text: await didThenFocus($, args.slice(0, focusAt), args.slice(focusAt + 1)) }
     }
 
     if (setting === 'did' || setting === 'undo' || setting === 'tasks') {

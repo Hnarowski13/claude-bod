@@ -1262,6 +1262,25 @@ test('/bod did and /bod tasks go to bod.py and show its checklist', async ($, on
   expect(world.commands).toEqual(expect.arrayContaining(['did walk', 'tasks']))
 })
 
+test('/bod did <task> focus <minutes> <goal> checks the task off, then starts the session it earned', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  expect((await $.command.run(BOD('did walk focus 30 work on tms'))).text).toBe('✅ go for a walk · 1 session to use\n🎯 Focus session started.')
+  expect(world.commands).toEqual(expect.arrayContaining(['did walk', 'focus 30 work on tms']))
+  expect(world.commands.indexOf('did walk')).toBeLessThan(world.commands.indexOf('focus 30 work on tms'))
+})
+
+test('/bod did <task> focus ... starts no session when the task is not checked off', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  expect((await $.command.run(BOD('did nap focus 30 work on tms'))).text).toBe('What did you do? Pick one: /bod did walk')
+  expect(world.commands).not.toContain('focus 30 work on tms')
+})
+
 test('checking a task off plays the earned sound; a task that is not on the list does not', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
