@@ -430,9 +430,40 @@ async function startFocus($: EngineInterface, args: string[]): Promise<string> {
   // too, so nothing plays instead when they can't be said.
   if (focus?.phase === 'working' && focus.minutes) {
     void $.audio.speak(`Starting focus sesh, ${focus.minutes} minutes. ${focus.goal ?? ''}`, { voice: FOCUS_VOICE }).catch(() => undefined)
+    await logToCalendar($, focus.minutes, focus.goal ?? '')
   }
 
   return said
+}
+
+// Where each focus sesh is logged: her Google Calendar, through Claude Code's
+// own Google Calendar connector, so there's no sign-in of Bod's own.
+const CALENDAR = 'claude.ai Google Calendar'
+
+// A time as the calendar takes it, local and with no offset
+// (2026-12-04T14:30:00): Google reads it in her own time zone.
+export const calendarTime = (at: number) => {
+  const date = new Date(at)
+  const twoDigits = (n: number) => String(n).padStart(2, '0')
+  const day = `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`
+
+  return `${day}T${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}:00`
+}
+
+// Puts a focus sesh that just started on her calendar, from now for its
+// minutes, titled with its goal, with no reminders. The call isn't awaited, and a
+// calendar that isn't connected or fails never gets in the way of the sesh.
+async function logToCalendar($: EngineInterface, minutes: number, goal: string) {
+  const start = await $.clock.now()
+
+  void $.mcp
+    .call(CALENDAR, 'create_event', {
+      summary: `🎯 Focus sesh: ${goal}`,
+      startTime: calendarTime(start),
+      endTime: calendarTime(start + minutes * 60_000),
+      useDefaultReminders: false,
+    })
+    .catch(() => undefined)
 }
 
 // Says where the focus session is, or plays its sound when it can't be said.

@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import type { Focus, Nudge, Tasks } from '../types'
-import { bandRoom, cardTextRows, fitter, prBar, wrappedRows } from './register'
+import { bandRoom, calendarTime, cardTextRows, fitter, prBar, wrappedRows } from './register'
 
 const BAND = {
   plugin: 'bod',
@@ -38,6 +38,9 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     // Everything said out loud, with its voice, in order; and whether saying it fails.
     spoken: [] as string[],
     isMute: false,
+    // Every calendar event the mod asked the Google Calendar connector for; and whether that fails.
+    calendar: [] as Record<string, unknown>[],
+    isCalendarDown: false,
     // Each change of the terminal's background the mod asked for, in order.
     backgrounds: [] as string[],
     // The clips the mod played itself, and whether its music is playing now.
@@ -160,6 +163,15 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     world.spoken.push(`${e.voice}: ${e.text}`)
 
     return { value: { via: 'system' } }
+  })
+  on('mcp.call', (_$, e) => {
+    if (world.isCalendarDown) {
+      throw new Error('not connected')
+    }
+
+    world.calendar.push({ server: e.server, tool: e.tool, ...e.args })
+
+    return { value: { content: [], isError: false } }
   })
   // A loop plays until it's stopped, as the engine's does.
   on('audio.play', async (_$, e, next) => {
@@ -1203,6 +1215,41 @@ test('/bod focus starts a session through bod.py, and the status line leads with
   await clock.advance(1000)
 
   expect(world.status).toMatch(/^🎯 59:59 left: fix the sorting bug/)
+})
+
+test('/bod focus puts the sesh on her Google Calendar, from now for its minutes, titled with its goal', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  await $.command.run(BOD('focus 60 fix the sorting bug'))
+
+  expect(world.calendar).toEqual([
+    {
+      server: 'claude.ai Google Calendar',
+      tool: 'create_event',
+      summary: '🎯 Focus sesh: fix the sorting bug',
+      startTime: calendarTime(START),
+      endTime: calendarTime(START + 60 * 60 * 1000),
+      useDefaultReminders: false,
+    },
+  ])
+})
+
+test('/bod focus still starts the sesh when the calendar fails', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.isCalendarDown = true
+  await $.session.start(SESSION)
+
+  expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({ text: '🎯 Focus session started.' })
+  expect(world.calendar).toEqual([])
+})
+
+test('calendarTime spells a time in local time with no offset', () => {
+  const at = new Date(2026, 11, 4, 9, 5, 30).getTime()
+
+  expect(calendarTime(at)).toBe('2026-12-04T09:05:00')
 })
 
 test('/bod did and /bod tasks go to bod.py and show its checklist', async ($, on) => {
