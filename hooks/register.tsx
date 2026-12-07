@@ -369,6 +369,10 @@ function refuse($: EngineInterface, reason: string, prompt: string) {
 const DESK_QUESTION = 'Are you at your desk?'
 const AT_DESK = "Yes, I'm at my desk"
 const NOT_YET = 'Not yet'
+// What starting a focus session asks next, only while exercises are off, and its answers.
+const MOVE_QUESTION = 'Exercises are off. Turn bod move on?'
+const MOVE_ON = 'Yes, turn them on'
+const KEEP_OFF = 'Keep them off'
 // How bod.py's refusal starts when no focus session is earned yet.
 const NOT_EARNED = 'Earn this session first:'
 // macOS's error sound when a focus session can't start for that, and the
@@ -385,8 +389,40 @@ function playSound($: EngineInterface, file: string) {
   void $.process.run(['afplay', file]).catch(() => undefined)
 }
 
-// `/bod focus 60 fix the sorting bug`: asks if she's at her desk, then bod.py
-// starts the session. Only a yes starts it. `/bod focus desk 60 <goal>` says
+// Her settings and every choice for each, from `bod.py choices`; null when
+// they can't be read.
+type Choices = { settings: Record<Setting, string | number>; choices: Record<Setting, (string | number)[]> }
+
+async function readChoices($: EngineInterface): Promise<Choices | null> {
+  try {
+    return JSON.parse(await settings($, ['choices'])) as Choices
+  } catch {
+    return null
+  }
+}
+
+// Whether exercises (bod move) are switched off. Unknown counts as on, so
+// nothing is asked when the settings can't be read.
+async function isMoveOff($: EngineInterface): Promise<boolean> {
+  return (await readChoices($))?.settings.move === 'off'
+}
+
+// While exercises are off, asks if they should come back on for the session
+// about to start. Only a yes turns them on; the session starts either way.
+// Says what changed, or '' when nothing did.
+async function offerMove($: EngineInterface): Promise<string> {
+  if (!(await isMoveOff($))) {
+    return ''
+  }
+
+  const answer = await $.ui.ask(MOVE_QUESTION, { options: [MOVE_ON, KEEP_OFF], header: 'Bod move' }).catch(() => null)
+
+  return answer === MOVE_ON ? settings($, ['move', 'on']) : ''
+}
+
+// `/bod focus 60 fix the sorting bug`: asks if she's at her desk, then (when
+// exercises are off) if bod move should come back on, then bod.py starts the
+// session. Only a yes to the desk starts it. `/bod focus desk 60 <goal>` says
 // so up front: the way in if the question can't be shown, since with no
 // session every prompt is refused. Nothing is asked when no session could
 // start anyway (one is running, it's the break, there's no goal, none is earned).
@@ -421,6 +457,7 @@ async function startFocus($: EngineInterface, args: string[]): Promise<string> {
     }
   }
 
+  const movedOn = saidDesk ? '' : await offerMove($)
   const said = await settings($, ['focus', ...rest])
 
   // Puts it in the status line straight away.
@@ -433,7 +470,7 @@ async function startFocus($: EngineInterface, args: string[]): Promise<string> {
     await logToCalendar($, focus.minutes, focus.goal ?? '')
   }
 
-  return said
+  return movedOn ? `${said}\n${movedOn}` : said
 }
 
 // Where each focus sesh is logged: her Google Calendar, through Claude Code's
@@ -666,11 +703,9 @@ async function openConfig($: EngineInterface): Promise<string> {
     return 'Claude Bod needs python3 to run.'
   }
 
-  let current: { settings: Record<Setting, string | number>; choices: Record<Setting, (string | number)[]> }
+  const current = await readChoices($)
 
-  try {
-    current = JSON.parse((await $.process.run(['python3', script, 'choices'], { timeoutMs: 10000 })).stdout)
-  } catch {
+  if (current === null) {
     return 'Claude Bod could not read your settings.'
   }
 
