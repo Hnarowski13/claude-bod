@@ -49,6 +49,9 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     // Her answer to the desk question (null: it's closed, or can't be shown), and every question asked.
     answer: "Yes, I'm at my desk" as string | null,
     asked: [] as string[],
+    // Whether exercises are switched on, and her answer to turning them back on (null: closed).
+    move: 'on' as 'on' | 'off',
+    moveAnswer: 'Yes, turn them on' as string | null,
     // Today's checklist, as bod.py would print it; null leaves it out.
     tasks: null as Tasks | null,
     // Whether bod.py's next answer to a tick that gives a session id is to ask
@@ -148,12 +151,13 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     const question = e.questions[0]?.question ?? ''
 
     world.asked.push(question)
+    const answer = question === 'Exercises are off. Turn bod move on?' ? world.moveAnswer : world.answer
 
-    if (world.answer === null) {
+    if (answer === null) {
       return { deny: 'dismissed' }
     }
 
-    return { result: { questions: e.questions, answers: { [question]: world.answer } } }
+    return { result: { questions: e.questions, answers: { [question]: answer } } }
   })
   on('audio.speak', (_$, e) => {
     if (world.isMute) {
@@ -216,7 +220,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
 
     if (command === 'choices') {
       return ok(JSON.stringify({
-        settings: { level: 'easy', move: 'on', every: 5, kindness: 'on', kind: 15, check: 'on', music: 'on', claudes: 5, snooze: 5 },
+        settings: { level: 'easy', move: world.move, every: 5, kindness: 'on', kind: 15, check: 'on', music: 'on', claudes: 5, snooze: 5 },
         choices: { level: ['gentle', 'easy', 'medium', 'hard'], move: ['on', 'off'], every: [5, 10, 15], kindness: ['on', 'off'], kind: [5, 10, 15, 30, 45], check: ['on', 'off'], music: ['on', 'off'], claudes: Array.from({ length: 10 }, (_, i) => i + 1), snooze: [2, 5, 10, 15] },
       }))
     }
@@ -1399,6 +1403,52 @@ test('a focus session only starts once she says she is at her desk', async ($, o
   world.answer = "Yes, I'm at my desk"
 
   expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({ text: '🎯 Focus session started.' })
+})
+
+test('starting a focus session while exercises are off asks to turn bod move back on', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.move = 'off'
+  await $.session.start(SESSION)
+
+  expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({
+    text: '🎯 Focus session started.\nClaude Bod is on on.',
+  })
+  expect(world.asked).toEqual(['Are you at your desk?', 'Exercises are off. Turn bod move on?'])
+  expect(world.commands).toContain('move on')
+})
+
+test('keeping exercises off, or closing the question, still starts the focus session', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.move = 'off'
+  await $.session.start(SESSION)
+
+  for (const moveAnswer of ['Keep them off', null]) {
+    world.focus = null
+    world.moveAnswer = moveAnswer
+
+    expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({ text: '🎯 Focus session started.' })
+  }
+
+  expect(world.asked).toHaveLength(4)
+  expect(world.commands).not.toContain('move on')
+})
+
+test('bod move is not asked about when exercises are on, or after /bod focus desk', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  await $.session.start(SESSION)
+
+  await $.command.run(BOD('focus 60 fix the sorting bug'))
+
+  expect(world.asked).toEqual(['Are you at your desk?'])
+
+  world.focus = null
+  world.move = 'off'
+  await $.command.run(BOD('focus desk 60 fix the sorting bug'))
+
+  expect(world.asked).toEqual(['Are you at your desk?'])
 })
 
 test('/bod focus desk starts without the question, and a goal may still start with desk', async ($, on) => {
