@@ -389,20 +389,22 @@ function playSound($: EngineInterface, file: string) {
   void $.process.run(['afplay', file]).catch(() => undefined)
 }
 
+// Her settings and every choice for each, from `bod.py choices`; null when
+// they can't be read.
+type Choices = { settings: Record<Setting, string | number>; choices: Record<Setting, (string | number)[]> }
+
+async function readChoices($: EngineInterface): Promise<Choices | null> {
+  try {
+    return JSON.parse(await settings($, ['choices'])) as Choices
+  } catch {
+    return null
+  }
+}
+
 // Whether exercises (bod move) are switched off. Unknown counts as on, so
 // nothing is asked when the settings can't be read.
 async function isMoveOff($: EngineInterface): Promise<boolean> {
-  if (script === null) {
-    return false
-  }
-
-  try {
-    const { stdout } = await $.process.run(['python3', script, 'choices'], { timeoutMs: 10000 })
-
-    return JSON.parse(stdout).settings.move === 'off'
-  } catch {
-    return false
-  }
+  return (await readChoices($))?.settings.move === 'off'
 }
 
 // While exercises are off, asks if they should come back on for the session
@@ -701,11 +703,9 @@ async function openConfig($: EngineInterface): Promise<string> {
     return 'Claude Bod needs python3 to run.'
   }
 
-  let current: { settings: Record<Setting, string | number>; choices: Record<Setting, (string | number)[]> }
+  const current = await readChoices($)
 
-  try {
-    current = JSON.parse((await $.process.run(['python3', script, 'choices'], { timeoutMs: 10000 })).stdout)
-  } catch {
+  if (current === null) {
     return 'Claude Bod could not read your settings.'
   }
 
