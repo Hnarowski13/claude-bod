@@ -346,6 +346,9 @@ type Background = 'on' | 'idle' | 'off'
 let background: Background = 'off'
 // The music this session is playing, for which phase, and how to stop it.
 let music: { phase: MusicPhase; stop: AbortController } | null = null
+// What she typed after `/bod focus` when no session was earned yet
+// (`60 fix the sorting bug`). The next task she checks off starts it.
+let wantedFocus: string[] | null = null
 
 // Refuses a prompt: says why, then repeats the whole prompt (pastes included)
 // so she can copy it, since Claude Code doesn't always put it back in the box.
@@ -432,12 +435,16 @@ async function startFocus($: EngineInterface, args: string[]): Promise<string> {
 
   const refusal = await settings($, ['focus-check', ...rest])
 
-  // None earned yet: an error sound, and the checklist to earn one, where it can be drawn.
+  wantedFocus = null
+
+  // None earned yet: an error sound, and the checklist to earn one, where it
+  // can be drawn. The session waits for a task to be checked off.
   if (refusal.startsWith(NOT_EARNED)) {
+    wantedFocus = args
     void playSound($, NOT_EARNED_SOUND)
 
     if ((await openTasks($)).startsWith(TASKS_OPENED)) {
-      return `${NOT_EARNED} check off a task, then run the same /bod focus again.`
+      return `${NOT_EARNED} check off a task and it starts.`
     }
   }
 
@@ -957,8 +964,23 @@ async function didThenFocus($: EngineInterface, didArgs: string[], focusArgs: st
   return `${checked}\n${await startFocus($, focusArgs)}`
 }
 
+// `/bod did walk`: checks the task off, then starts the focus session that was
+// waiting for it, if there is one.
+async function didTask($: EngineInterface, args: string[]): Promise<string> {
+  return wantedFocus === null ? changeTasks($, args) : didThenFocus($, args, wantedFocus)
+}
+
+// A press in the checklist. Checking a task off while a focus session is
+// waiting for one closes the checklist and starts it.
 async function pressTask($: EngineInterface, args: string[]) {
   const said = await changeTasks($, args)
+
+  if (wantedFocus !== null && said.startsWith(CHECKED_OFF)) {
+    await $.ui.close({ id: TASKS })
+    $.ui.log(`${said}\n${await startFocus($, wantedFocus)}`)
+
+    return
+  }
 
   await update($, taskNote, () => said)
 }
@@ -1435,7 +1457,11 @@ export const register: Register = on => {
       return { text: await didThenFocus($, args.slice(0, focusAt), args.slice(focusAt + 1)) }
     }
 
-    if (setting === 'did' || setting === 'undo' || setting === 'tasks') {
+    if (setting === 'did') {
+      return { text: await didTask($, args) }
+    }
+
+    if (setting === 'undo' || setting === 'tasks') {
       return { text: await changeTasks($, args) }
     }
 
