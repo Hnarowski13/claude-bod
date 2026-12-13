@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import type { Focus, Nudge, SessionWork, Tasks } from '../types'
-import { bandRoom, calendarTime, cardTextRows, fitter, plainTitle, prBar, workDescription, wrappedRows } from './register'
+import { bandRoom, calendarTime, cardTextRows, categoryDescription, fitter, plainTitle, prBar, workDescription, wrappedRows } from './register'
 
 const BAND = {
   plugin: 'bod',
@@ -48,6 +48,9 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     // (cleared once said), and what `worked-on` prints.
     isCalendarDue: false,
     work: null as SessionWork | null,
+    // What the model answers when asked to sum a sesh up (null: it can't), and what it was asked.
+    summary: null as string | null,
+    summaryPrompts: [] as string[],
     // Each change of the terminal's background the mod asked for, in order.
     backgrounds: [] as string[],
     // The clips the mod played itself, and whether its music is playing now.
@@ -185,6 +188,13 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     const content = e.tool === 'list_events' ? [{ type: 'text' as const, text: JSON.stringify({ events: world.events }) }] : []
 
     return { value: { content, isError: false } }
+  })
+  on('model.complete', (_$, e) => {
+    world.summaryPrompts.push(String(e.prompt))
+
+    const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+
+    return { value: world.summary === null ? { isAnswered: false, reason: 'empty-reply', usage } : { isAnswered: true, text: world.summary, usage } }
   })
   // A loop plays until it's stopped, as the engine's does.
   on('audio.play', async (_$, e, next) => {
@@ -1272,6 +1282,7 @@ const WORK: SessionWork = {
   goal: 'workflow stuff',
   started: START,
   ends: START + 60 * 60 * 1000,
+  prompts: ['add a tree', 'lets make it 18+'],
   prs: [
     { title: 'feat: a tree on the board (#2409)', url: 'https://github.com/a/b/pull/1', merged: true },
     { title: 'Snow <falls>', url: 'https://github.com/a/b/pull/2', merged: false },
@@ -1293,7 +1304,56 @@ const updatesAfterSesh = async ($: Parameters<TestBody>[0], on: On, setUp: (worl
   return world.calendar.filter(call => call.tool === 'update_event')
 }
 
-test("once a sesh is over, its calendar event's description says what got worked on", async ($, on) => {
+const CATEGORIES = [
+  { name: 'Christmas', items: [{ text: 'A tree', pr: 1 }, { text: 'Snow', pr: 2 }] },
+  { name: 'Legal & privacy', items: [{ text: 'Decided on 18+', pr: null }] },
+]
+
+test("once a sesh is over, its calendar event's description sums it up by category", async ($, on) => {
+  let asked: string[] = []
+  const updates = await updatesAfterSesh($, on, world => {
+    world.summary = JSON.stringify({ categories: CATEGORIES })
+    asked = world.summaryPrompts
+  })
+
+  expect(updates.map(update => update.description)).toEqual([categoryDescription(CATEGORIES, WORK.prs)])
+  expect(asked.length).toBe(1)
+  expect(asked[0]).toContain('- lets make it 18+')
+  expect(asked[0]).toContain('1. a tree on the board (merged)')
+})
+
+test('a sesh with prompts but no PRs is summed up too', async ($, on) => {
+  const categories = [{ name: 'Legal', items: [{ text: 'Decided on 18+', pr: null }] }]
+  const updates = await updatesAfterSesh($, on, world => {
+    world.work = { ...WORK, prs: [] }
+    world.summary = JSON.stringify({ categories })
+  })
+
+  expect(updates.map(update => update.description)).toEqual(['<b>Legal</b><br>• Decided on 18+'])
+})
+
+test('a summary that cannot be read falls back to the list of PRs', async ($, on) => {
+  const updates = await updatesAfterSesh($, on, world => {
+    world.summary = 'Sorry, '
+  })
+
+  expect(updates.map(update => update.description)).toEqual([workDescription(WORK.prs)])
+})
+
+test('categoryDescription links each PR, and lists the ones the model left out', () => {
+  const categories = [{ name: 'Fun & <games>', items: [{ text: 'A tree', pr: 1 }, { text: 'Made up', pr: 9 }] }]
+
+  expect(categoryDescription(categories, WORK.prs).split('<br>')).toEqual([
+    '<b>Fun &amp; &lt;games&gt;</b>',
+    '• A tree (<a href="https://github.com/a/b/pull/1">PR</a>)',
+    '• Made up',
+    '',
+    'In progress:',
+    '• <a href="https://github.com/a/b/pull/2">Snow &lt;falls&gt;</a>',
+  ])
+})
+
+test('when the model cannot sum it up, the description is the list of PRs', async ($, on) => {
   expect(await updatesAfterSesh($, on, () => undefined)).toEqual([
     {
       server: 'claude.ai Google Calendar',
@@ -1304,9 +1364,9 @@ test("once a sesh is over, its calendar event's description says what got worked
   ])
 })
 
-test('the event is left alone when the sesh had no PRs', async ($, on) => {
+test('the event is left alone when the sesh had no prompts or PRs', async ($, on) => {
   const updates = await updatesAfterSesh($, on, world => {
-    world.work = { ...WORK, prs: [] }
+    world.work = { ...WORK, prompts: [], prs: [] }
   })
 
   expect(updates).toEqual([])
