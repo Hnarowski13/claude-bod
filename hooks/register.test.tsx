@@ -1640,10 +1640,56 @@ test('/bod focus with no session earned opens the checklist instead of asking ab
   await $.session.start(SESSION)
 
   expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({
-    text: 'Earn this session first: check off a task, then run the same /bod focus again.',
+    text: 'Earn this session first: check off a task and it starts.',
   })
   expect(world.opens[0]).toMatchObject({ id: 'bod-tasks', focus: true })
   expect(world.played).toEqual(['/System/Library/Sounds/Basso.aiff'])
+  expect(world.asked).toEqual([])
+  expect(world.focus).toBeNull()
+})
+
+// Runs /bod focus with nothing earned, so the sesh waits for a task to be checked off.
+const wantFocus = async ($: Parameters<TestBody>[0], on: On) => {
+  const world = fakeBod(on, mock.clock(on, { now: START }), null)
+  world.isWide = true
+  world.tasks = { rows: [{ name: 'walk', label: 'go for a walk', times: 0 }], left: 0 }
+  world.focusRefusal = 'Earn this session first: do one of these, then check it off.\n[ ] go for a walk\n'
+  await $.session.start(SESSION)
+  await $.command.run(BOD('focus 60 fix the sorting bug'))
+  world.focusRefusal = ''
+
+  return world
+}
+
+test('checking a task off in the checklist starts the focus session that was waiting for it', async ($, on) => {
+  const world = await wantFocus($, on)
+  const ui = await $.ui.mount(CHECKLIST)
+
+  await ui.press({ key: 'did:walk' })
+
+  expect(world.isPanelOpen).toBe(false)
+  expect(world.asked).toEqual(['Are you at your desk?'])
+  expect(world.commands).toContain('focus 60 fix the sorting bug')
+  expect(world.focus?.phase).toBe('working')
+  await ui.unmount()
+})
+
+test('/bod did starts the focus session that was waiting for it, once', async ($, on) => {
+  const world = await wantFocus($, on)
+
+  expect((await $.command.run(BOD('did walk'))).text).toContain('🎯 Focus session started.')
+  expect(world.commands).toContain('focus 60 fix the sorting bug')
+
+  world.focus = null
+  expect((await $.command.run(BOD('did walk'))).text).not.toContain('Focus session started')
+  expect(world.asked).toHaveLength(1)
+})
+
+test('removing a task does not start the focus session that is waiting', async ($, on) => {
+  const world = await wantFocus($, on)
+
+  await $.command.run(BOD('undo walk'))
+
   expect(world.asked).toEqual([])
   expect(world.focus).toBeNull()
 })
