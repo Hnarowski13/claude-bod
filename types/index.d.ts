@@ -72,6 +72,16 @@ export type Reply = View & {
   sound?: 'wrap-up' | 'last-minute' | 'break' | 'break-over'
   /** After tick: this session is the one that asks her if the break should be an hour. */
   bodyQuestion?: boolean
+  /** After tick: a focus session is over, and this session is the one that puts what got worked on on its calendar event. */
+  calendar?: boolean
+}
+
+/** What `bod.py worked-on` prints: the last focus session, its times in epoch milliseconds, and the PRs merged or in progress during it. */
+export type SessionWork = {
+  goal: string
+  started: number
+  ends: number
+  prs: { title: string; url: string; merged: boolean }[]
 }
 
 /** A setting `/bod config` shows a row for, as bod.py names it. */
