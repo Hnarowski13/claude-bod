@@ -1601,6 +1601,14 @@ class WorkedOn(unittest.TestCase):
             worked = merged.worked_on(NOW - minutes(65), NOW)
         self.assertEqual([(p["title"], p["merged"]) for p in worked], [("merged", True), ("open", False)])
 
+    def test_it_gives_the_prompts_she_sent(self):
+        state = self.over()
+        state["focus"]["log"] = [{"at": NOW.isoformat(), "text": "add a tree"}]
+        with mock.patch("bod.load_state", return_value=state), mock.patch("bod.worked_on", return_value=[]):
+            self.assertEqual(bod.session_work()["prompts"], ["add a tree"])
+            del state["focus"]["log"]
+            self.assertEqual(bod.session_work()["prompts"], [])
+
     def test_no_gh_means_no_prs(self):
         with mock.patch("merged.subprocess.run", side_effect=FileNotFoundError):
             self.assertEqual(merged.worked_on(NOW - minutes(65), NOW), [])

@@ -97,9 +97,9 @@ Entry points:
                   worked on from memory (if she likes), then sees the log.
   bod.py log      `/bod log`: today's focus sessions, goals and prompts.
   bod.py worked-on
-                  The last focus session's goal, start and end, and the PRs
-                  merged or in progress during it, as JSON, for the mod to
-                  put on its calendar event.
+                  The last focus session's goal, start and end, the prompts
+                  sent in it, and the PRs merged or in progress during it, as
+                  JSON, for the mod to sum up on its calendar event.
   bod.py settings What Claude Bod is set to, in a sentence.
   bod.py choices  Her settings and what each may be, as JSON, for the
                   mod's /bod config form.
@@ -906,6 +906,7 @@ def session_work():
         "goal": session["goal"],
         "started": int(started.timestamp() * 1000),
         "ends": int(ends.timestamp() * 1000),
+        "prompts": [entry["text"] for entry in session.get("log") or []],
         "prs": worked_on(started, ends + timedelta(minutes=WRAP_UP_MINUTES)),
     }
 

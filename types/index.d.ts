@@ -76,11 +76,12 @@ export type Reply = View & {
   calendar?: boolean
 }
 
-/** What `bod.py worked-on` prints: the last focus session, its times in epoch milliseconds, and the PRs merged or in progress during it. */
+/** What `bod.py worked-on` prints: the last focus session, its times in epoch milliseconds, the prompts she sent in it, and the PRs merged or in progress during it. */
 export type SessionWork = {
   goal: string
   started: number
   ends: number
+  prompts: string[]
   prs: { title: string; url: string; merged: boolean }[]
 }
 
