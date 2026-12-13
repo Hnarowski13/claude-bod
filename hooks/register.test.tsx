@@ -1,8 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import type { Focus, Nudge, Tasks } from '../types'
-import { bandRoom, calendarTime, cardTextRows, fitter, prBar, wrappedRows } from './register'
+import type { Focus, Nudge, SessionWork, Tasks } from '../types'
+import { bandRoom, calendarTime, cardTextRows, fitter, plainTitle, prBar, workDescription, wrappedRows } from './register'
 
 const BAND = {
   plugin: 'bod',
@@ -41,6 +42,12 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     // Every calendar event the mod asked the Google Calendar connector for; and whether that fails.
     calendar: [] as Record<string, unknown>[],
     isCalendarDown: false,
+    // The events already on it, as the connector lists them.
+    events: [] as { id: string; summary: string; description?: string }[],
+    // Whether the next tick that gives a session id is to update the calendar
+    // (cleared once said), and what `worked-on` prints.
+    isCalendarDue: false,
+    work: null as SessionWork | null,
     // Each change of the terminal's background the mod asked for, in order.
     backgrounds: [] as string[],
     // The clips the mod played itself, and whether its music is playing now.
@@ -175,7 +182,9 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
 
     world.calendar.push({ server: e.server, tool: e.tool, ...e.args })
 
-    return { value: { content: [], isError: false } }
+    const content = e.tool === 'list_events' ? [{ type: 'text' as const, text: JSON.stringify({ events: world.events }) }] : []
+
+    return { value: { content, isError: false } }
   })
   // A loop plays until it's stopped, as the engine's does.
   on('audio.play', async (_$, e, next) => {
@@ -302,6 +311,10 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       return ok('🚶 Your break is now an hour.\n')
     }
 
+    if (command === 'worked-on') {
+      return ok(JSON.stringify(world.work))
+    }
+
     if (command === 'focus-check') {
       return ok(world.focusRefusal)
     }
@@ -339,7 +352,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       world.tickIds.push(tickId)
     }
 
-    const said: { bodyQuestion?: boolean; took?: number; beep?: boolean; countdown?: boolean; sound?: 'wrap-up' | 'last-minute' | 'break' | 'break-over' } = {}
+    const said: { calendar?: boolean; bodyQuestion?: boolean; took?: number; beep?: boolean; countdown?: boolean; sound?: 'wrap-up' | 'last-minute' | 'break' | 'break-over' } = {}
     const { nudge } = world
 
     if (command === 'swap' && nudge && nudge.kind === 'move' && nudge.started === null) {
@@ -368,6 +381,11 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     if (tickId !== undefined && world.isBodyQuestionDue) {
       said.bodyQuestion = true
       world.isBodyQuestionDue = false
+    }
+
+    if (tickId !== undefined && world.isCalendarDue) {
+      said.calendar = true
+      world.isCalendarDue = false
     }
 
     return ok(
@@ -1248,6 +1266,81 @@ test('/bod focus still starts the sesh when the calendar fails', async ($, on) =
 
   expect(await $.command.run(BOD('focus 60 fix the sorting bug'))).toMatchObject({ text: '🎯 Focus session started.' })
   expect(world.calendar).toEqual([])
+})
+
+const WORK: SessionWork = {
+  goal: 'workflow stuff',
+  started: START,
+  ends: START + 60 * 60 * 1000,
+  prs: [
+    { title: 'feat: a tree on the board (#2409)', url: 'https://github.com/a/b/pull/1', merged: true },
+    { title: 'Snow <falls>', url: 'https://github.com/a/b/pull/2', merged: false },
+  ],
+}
+
+// Ticks a fake Bod whose focus sesh just ended, and gives back what the calendar was asked to change.
+const updatesAfterSesh = async ($: Parameters<TestBody>[0], on: On, setUp: (world: ReturnType<typeof fakeBod>) => void) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.events = [{ id: 'other', summary: 'Dentist' }, { id: 'sesh', summary: '🎯 Focus sesh: workflow stuff' }]
+  world.work = WORK
+  setUp(world)
+  await $.session.start(SESSION)
+  world.isCalendarDue = true
+  await clock.advance(5000)
+  await clock.advance(5000)
+
+  return world.calendar.filter(call => call.tool === 'update_event')
+}
+
+test("once a sesh is over, its calendar event's description says what got worked on", async ($, on) => {
+  expect(await updatesAfterSesh($, on, () => undefined)).toEqual([
+    {
+      server: 'claude.ai Google Calendar',
+      tool: 'update_event',
+      eventId: 'sesh',
+      description: workDescription(WORK.prs),
+    },
+  ])
+})
+
+test('the event is left alone when the sesh had no PRs', async ($, on) => {
+  const updates = await updatesAfterSesh($, on, world => {
+    world.work = { ...WORK, prs: [] }
+  })
+
+  expect(updates).toEqual([])
+})
+
+test('an event she renamed is left alone', async ($, on) => {
+  const updates = await updatesAfterSesh($, on, world => {
+    world.events = [{ id: 'sesh', summary: 'My own title' }]
+  })
+
+  expect(updates).toEqual([])
+})
+
+test('an event she described herself is left alone', async ($, on) => {
+  const updates = await updatesAfterSesh($, on, world => {
+    world.events = [{ id: 'sesh', summary: '🎯 Focus sesh: workflow stuff', description: 'My notes' }]
+  })
+
+  expect(updates).toEqual([])
+})
+
+test('workDescription lists the merged PRs and the ones in progress', () => {
+  expect(workDescription(WORK.prs).split('<br>')).toEqual([
+    'Merged:',
+    '• <a href="https://github.com/a/b/pull/1">a tree on the board</a>',
+    '',
+    'In progress:',
+    '• <a href="https://github.com/a/b/pull/2">Snow &lt;falls&gt;</a>',
+  ])
+})
+
+test('plainTitle drops the prefix and the ticket numbers', () => {
+  expect(plainTitle('feat(board): a tree (#2409) (#2414)')).toBe('a tree')
+  expect(plainTitle('Goat maker: a cap (#2400)')).toBe('Goat maker: a cap')
 })
 
 test('calendarTime spells a time in local time with no offset', () => {

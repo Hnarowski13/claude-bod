@@ -1,6 +1,7 @@
-"""How many PRs she's merged today, for the status line's progress bar.
+"""Her PRs, from GitHub through `gh`: how many she's merged today, for the
+status line's progress bar, and which ones a focus session worked on.
 
-Counts her PRs merged since local midnight, in every repo, through `gh`.
+The count is her PRs merged since local midnight, in every repo.
 A PR in one of HALF_WEIGHT_REPOS counts as half: Bod changes are small and
 she tests them by using them, the same rule pick-up-ticket uses.
 """
@@ -8,7 +9,7 @@ she tests them by using them, the same rule pick-up-ticket uses.
 import json
 import os
 import subprocess
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 # Repos whose PRs count as half a PR.
 HALF_WEIGHT_REPOS = {"claude-bod"}
@@ -44,13 +45,33 @@ def merged_today(now):
     # local midnight here.
     since = (midnight - timedelta(days=1)).date().isoformat()
     try:
+        prs = search(["--merged"], "repository,closedAt", f"merged:>={since}")
+        return None if prs is None else count(prs, midnight)
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def search(filters, fields, query):
+    """Her PRs that match, or None when `gh` can't say."""
+    try:
         found = subprocess.run(
-            [GH, "search", "prs", "--author", "@me", "--merged", "--limit", "100",
-             "--json", "repository,closedAt", "--", f"merged:>={since}"],
+            [GH, "search", "prs", "--author", "@me", *filters, "--limit", "100", "--json", fields, "--", query],
             capture_output=True, text=True, timeout=GH_TIMEOUT_SECONDS,
         )
-        if found.returncode != 0:
-            return None
-        return count(json.loads(found.stdout), midnight)
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return json.loads(found.stdout) if found.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
         return None
+
+
+def worked_on(started, ended):
+    """The PRs worked on between the two times: merged then, or still open and
+    changed since it started. Merged first, each as {title, url, merged}. []
+    when there are none or `gh` can't say."""
+    since = started.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    prs = search([], "title,url,state,closedAt", f"updated:>={since}") or []
+    merged = [pr for pr in prs if pr["state"] == "merged" and started <= parse(pr["closedAt"]) <= ended]
+    in_progress = [pr for pr in prs if pr["state"] == "open"]
+    return [
+        {"title": pr["title"], "url": pr["url"], "merged": pr["state"] == "merged"}
+        for pr in sorted(merged, key=lambda pr: pr["closedAt"]) + in_progress
+    ]

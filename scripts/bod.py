@@ -96,6 +96,10 @@ Entry points:
                   `/bod recall`: at the end of a session she says what it
                   worked on from memory (if she likes), then sees the log.
   bod.py log      `/bod log`: today's focus sessions, goals and prompts.
+  bod.py worked-on
+                  The last focus session's goal, start and end, and the PRs
+                  merged or in progress during it, as JSON, for the mod to
+                  put on its calendar event.
   bod.py settings What Claude Bod is set to, in a sentence.
   bod.py choices  Her settings and what each may be, as JSON, for the
                   mod's /bod config form.
@@ -124,7 +128,7 @@ from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hours import GAP_MINUTES, timestamps  # noqa: E402
-from merged import merged_today  # noqa: E402
+from merged import merged_today, worked_on  # noqa: E402
 
 # How often to add up today's hours (a scan of every transcript) for the cap.
 CAP_CHECK_MINUTES = 30
@@ -875,6 +879,37 @@ def claim_countdown(state, now):
     return True
 
 
+def claim_calendar(state, now, session_id):
+    """Whether the Claude asking is the one that updates the focus session's
+    calendar event with what got worked on: the first one she can answer in
+    (it gives its id) to ask once wrap-up is over, forced break or not."""
+    focus = state.get("focus")
+    if not session_id or not focus or focus_phase(state, now)[0] in ("working", "wrap-up"):
+        return False
+    rang = focus.setdefault("rang", [])
+    if "calendar" in rang:
+        return False
+    rang.append("calendar")
+    return True
+
+
+def session_work():
+    """`bod.py worked-on`. PRs merged during wrap-up count too."""
+    with locked():
+        state = load_state()
+    session = state and state.get("focus")
+    if not session:
+        return None
+    started = datetime.fromisoformat(session["started"])
+    ends = started + timedelta(minutes=session["minutes"])
+    return {
+        "goal": session["goal"],
+        "started": int(started.timestamp() * 1000),
+        "ends": int(ends.timestamp() * 1000),
+        "prs": worked_on(started, ends + timedelta(minutes=WRAP_UP_MINUTES)),
+    }
+
+
 def focus(args):
     now = datetime.now().astimezone()
     with locked():
@@ -1461,6 +1496,8 @@ def mod(button, session_id=None):
                 said = {"sound": sound}
             if claim_body_question(state, now, session_id):
                 said["bodyQuestion"] = True
+            if claim_calendar(state, now, session_id):
+                said["calendar"] = True
         elif button == "countdown":
             said = {"countdown": claim_countdown(state, now)}
         elif button == "now":
@@ -1741,6 +1778,8 @@ if __name__ == "__main__":
         hush()
     elif mode in ("note", "recall", "log"):
         focus_record(mode, sys.argv[2:])
+    elif mode == "worked-on":
+        print(json.dumps(session_work()))
     elif mode == "settings":
         print(describe(load_settings()))
     elif mode == "choices":

@@ -38,7 +38,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
-import type { Focus, Form, Nudge, Reply, Setting, View } from '../types'
+import type { Focus, Form, Nudge, Reply, SessionWork, Setting, View } from '../types'
 
 const POLL_MS = 5000
 const SOUND = '/System/Library/Sounds/Glass.aiff'
@@ -487,6 +487,9 @@ export const calendarTime = (at: number) => {
   return `${day}T${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}:00`
 }
 
+// What a sesh's event is called.
+const sessionTitle = (goal: string) => `🎯 Focus sesh: ${goal}`
+
 // Puts a focus sesh that just started on her calendar, from now for its
 // minutes, titled with its goal, with no reminders. The call isn't awaited, and a
 // calendar that isn't connected or fails never gets in the way of the sesh.
@@ -495,12 +498,60 @@ async function logToCalendar($: EngineInterface, minutes: number, goal: string) 
 
   void $.mcp
     .call(CALENDAR, 'create_event', {
-      summary: `🎯 Focus sesh: ${goal}`,
+      summary: sessionTitle(goal),
       startTime: calendarTime(start),
       endTime: calendarTime(start + minutes * 60_000),
       useDefaultReminders: false,
     })
     .catch(() => undefined)
+}
+
+// Once a sesh is over, its calendar event's description says what got worked
+// on: each PR merged or in progress. The title stays what she called the sesh.
+// With no PRs to go by, or with an event she's renamed, described herself or
+// deleted, nothing changes. Like logToCalendar, a failure never gets in the way.
+async function updateCalendar($: EngineInterface) {
+  try {
+    const { stdout } = await $.process.run(['python3', script ?? '', 'worked-on'], { timeoutMs: 20_000 })
+    const work = JSON.parse(stdout) as SessionWork | null
+
+    if (!work || work.prs.length === 0) {
+      return
+    }
+
+    const eventId = await findEvent($, work)
+
+    if (eventId === undefined) {
+      return
+    }
+
+    await $.mcp.call(CALENDAR, 'update_event', { eventId, description: workDescription(work.prs) })
+  } catch {
+    // The event stays as it was.
+  }
+}
+
+// The id of the sesh's event: the one at its time still as logToCalendar made it.
+async function findEvent($: EngineInterface, { goal, started, ends }: SessionWork): Promise<string | undefined> {
+  const { content } = await $.mcp.call(CALENDAR, 'list_events', { startTime: calendarTime(started), endTime: calendarTime(ends) })
+  const text = content.map(block => (block.type === 'text' ? block.text : '')).join('')
+  const { events = [] } = JSON.parse(text) as { events?: { id: string; summary?: string; description?: string }[] }
+
+  return events.find(event => event.summary === sessionTitle(goal) && !event.description)?.id
+}
+
+// "feat: the empty board shows a tree (#2409)" → "the empty board shows a tree"
+export const plainTitle = (title: string) => title.replace(/^\w+(\([^)]*\))?!?: /, '').replace(/( \(#\d+\))+$/, '')
+
+// The calendar reads a description as HTML.
+const escaped = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+// The merged PRs, then the ones in progress, each a link.
+export const workDescription = (prs: SessionWork['prs']) => {
+  const list = (heading: string, some: SessionWork['prs']) =>
+    some.length === 0 ? [] : [[heading, ...some.map(pr => `• <a href="${pr.url}">${escaped(plainTitle(pr.title))}</a>`)].join('<br>')]
+
+  return [...list('Merged:', prs.filter(pr => pr.merged)), ...list('In progress:', prs.filter(pr => !pr.merged))].join('<br><br>')
 }
 
 // Says where the focus session is, or plays its sound when it can't be said.
@@ -618,6 +669,11 @@ async function askAboutBody($: EngineInterface) {
 async function poll($: EngineInterface) {
   const sessionId = hasTerminal ? await $.session.id().catch(() => undefined) : undefined
   const reply = await bod($, 'tick', sessionId)
+
+  if (reply?.calendar) {
+    // Not awaited: asking GitHub and the calendar takes a few seconds.
+    void updateCalendar($)
+  }
 
   if (reply?.bodyQuestion) {
     await askAboutBody($)

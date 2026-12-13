@@ -1564,5 +1564,47 @@ class Merged(unittest.TestCase):
             self.assertIsNone(merged.merged_today(NOW))
 
 
+class WorkedOn(unittest.TestCase):
+    """What a focus session's calendar event is updated with once it's over."""
+
+    def over(self):
+        state = working()
+        state["focus"] = {"started": (NOW - minutes(65)).isoformat(), "minutes": 60, "goal": "workflow stuff"}
+        return state
+
+    def test_one_claude_updates_the_event_once_wrap_up_is_over(self):
+        state = self.over()
+        self.assertFalse(bod.claim_calendar(state, NOW - timedelta(seconds=1), "mine"))
+        self.assertTrue(bod.claim_calendar(state, NOW, "mine"))
+        self.assertFalse(bod.claim_calendar(state, NOW, "other"))
+
+    def test_a_late_tick_still_updates_it(self):
+        self.assertTrue(bod.claim_calendar(self.over(), NOW + minutes(120), "mine"))
+
+    def test_not_by_a_claude_she_cannot_answer_in_or_with_no_session(self):
+        self.assertFalse(bod.claim_calendar(self.over(), NOW, None))
+        self.assertFalse(bod.claim_calendar(working(), NOW, "mine"))
+
+    def test_it_keeps_prs_merged_during_the_session_and_open_ones(self):
+        def pr(title, state, closed):
+            return {"title": title, "url": f"https://x/{title}", "state": state,
+                    "closedAt": closed.isoformat() if closed else None}
+
+        found = [
+            pr("open", "open", None),
+            pr("merged", "merged", NOW - minutes(10)),
+            pr("merged-before", "merged", NOW - minutes(90)),
+            pr("merged-after", "merged", NOW + minutes(1)),
+            pr("given-up", "closed", NOW - minutes(10)),
+        ]
+        with mock.patch("merged.search", return_value=found):
+            worked = merged.worked_on(NOW - minutes(65), NOW)
+        self.assertEqual([(p["title"], p["merged"]) for p in worked], [("merged", True), ("open", False)])
+
+    def test_no_gh_means_no_prs(self):
+        with mock.patch("merged.subprocess.run", side_effect=FileNotFoundError):
+            self.assertEqual(merged.worked_on(NOW - minutes(65), NOW), [])
+
+
 if __name__ == "__main__":
     unittest.main()
