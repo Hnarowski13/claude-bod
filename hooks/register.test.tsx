@@ -2021,6 +2021,21 @@ test('the background turns golden yellow while no focus session is running, earn
   expect(world.backgrounds).toEqual(['idle', 'off', 'on'])
 })
 
+test('the background takes a slight tint through wrap-up, and the break color after', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 300_000, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  await $.session.start(SESSION)
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['wrap-up'])
+
+  world.focus = BREAK
+  await clock.advance(6_000)
+
+  expect(world.backgrounds).toEqual(['wrap-up', 'on'])
+})
+
 test('a Claude closed on the break puts the background back', async ($, on) => {
   const clock = mock.clock(on, { now: START })
   const world = fakeBod(on, clock, null)
