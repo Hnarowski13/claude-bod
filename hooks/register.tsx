@@ -66,14 +66,19 @@ const FOCUS_SOUNDS = {
   break: '/System/Library/Sounds/Blow.aiff',
   'break-over': '/System/Library/Sounds/Funk.aiff',
 } as const
-// The music that loops quietly through a focus session's wrap-up (elevator
-// music, made by sounds/make-wrap-up.py) and its break (soft chords, made by
-// sounds/make-break.py), and how loud: the countdown has to be heard over it.
+// The music that loops quietly through a focus session's wrap-up and its
+// break (soft chords, made by sounds/make-break.py), and how loud: the
+// countdown has to be heard over it. The wrap-up songs take turns, one per
+// focus session: elevator music (sounds/make-wrap-up.py), a marimba groove
+// (make-wrap-up-marimba.py) and a lo-fi electric piano (make-wrap-up-lofi.py).
 type MusicPhase = 'wrap-up' | 'break'
-const MUSIC: Record<MusicPhase, { asset: string; gain: number }> = {
-  'wrap-up': { asset: 'sounds/wrap-up.wav', gain: 0.25 },
-  break: { asset: 'sounds/break.wav', gain: 0.25 },
-}
+const MUSIC_GAIN = 0.25
+const WRAP_UP_SONGS = ['sounds/wrap-up.wav', 'sounds/wrap-up-marimba.wav', 'sounds/wrap-up-lofi.wav']
+const BREAK_SONG = 'sounds/break.wav'
+
+// The song for this focus session's wrap-up or break.
+export const songFor = (phase: MusicPhase, song = 0) =>
+  phase === 'break' ? BREAK_SONG : WRAP_UP_SONGS[song % WRAP_UP_SONGS.length]
 const ICONS = { move: '🤸', kind: '💛', check: '🧭', music: '🎵', off: '🔕' }
 const TITLES = { move: 'Movement break', check: 'Workflow check-in' }
 // What the check-in asks, over the one thing to try (bod.py's CHECK_IN_QUESTION).
@@ -679,15 +684,15 @@ async function announce($: EngineInterface, moment: keyof typeof FOCUS_WORDS) {
 
 // Loops the music for wrap-up or the break until stopMusic, in place of
 // whatever was playing. The phase carries on without it if it can't play.
-async function playMusic($: EngineInterface, phase: MusicPhase) {
+async function playMusic($: EngineInterface, phase: MusicPhase, song?: number) {
   music?.stop.abort()
 
   const stop = new AbortController()
   music = { phase, stop }
 
-  const { asset, gain } = MUSIC[phase]
+  const asset = songFor(phase, song)
 
-  await $.audio.play({ asset }, { shouldLoop: true, gain, signal: stop.signal }).catch(() => undefined)
+  await $.audio.play({ asset }, { shouldLoop: true, gain: MUSIC_GAIN, signal: stop.signal }).catch(() => undefined)
 }
 
 // `/bod hush`: bod.py keeps that this focus session has no music.
@@ -830,7 +835,7 @@ async function bod($: EngineInterface, command: Command, sessionId?: string): Pr
     // That one session plays the wrap-up and break music too, so it only
     // plays once, unless `/bod hush` turned it off for this focus session.
     if ((rest.sound === 'wrap-up' || rest.sound === 'break') && !focus?.hushed) {
-      void playMusic($, rest.sound)
+      void playMusic($, rest.sound, focus?.song)
     }
 
     return { nudge, stop, next, paused, worked, skips, merged, focus, tasks, ...rest }

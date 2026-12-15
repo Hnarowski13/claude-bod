@@ -1020,7 +1020,19 @@ class Focus(unittest.TestCase):
         said = bod.start_focus(state, NOW, ["30", "fix", "the", "sorting", "bug"])
         self.assertIn("30 minutes", said)
         self.assertIn("10:30 am", said)
-        self.assertEqual(state["focus"], {"started": NOW.isoformat(), "minutes": 30, "goal": "fix the sorting bug"})
+        self.assertEqual(state["focus"], {"started": NOW.isoformat(), "minutes": 30, "goal": "fix the sorting bug", "song": 0})
+
+    def test_each_focus_session_gets_the_next_wrap_up_song(self):
+        state = earning(working())
+        bod.start_focus(state, NOW, ["30", "first", "thing"])
+        self.assertEqual(bod.view(state, NOW + minutes(31))["focus"]["song"], 0)
+        earning(state, at=NOW + minutes(50))
+        bod.start_focus(state, NOW + minutes(50), ["30", "next", "thing"])
+        self.assertEqual(bod.view(state, NOW + minutes(81))["focus"]["song"], 1)
+
+    def test_a_session_started_before_songs_counted_plays_the_first(self):
+        state = focusing(working(), started=NOW - minutes(62))
+        self.assertEqual(bod.view(state, NOW)["focus"]["song"], 0)
 
     def test_hush_works_on_the_break_too(self):
         state = focusing(working(), started=NOW - minutes(66))
