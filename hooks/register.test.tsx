@@ -1843,9 +1843,9 @@ test('every focus session plays the next wrap-up song, and they take turns', asy
   await $.session.start(SESSION)
   await clock.advance(5_000)
 
-  expect(world.clips).toEqual([{ asset: 'sounds/wrap-up-marimba.wav' }])
+  expect(world.clips).toEqual([{ asset: 'sounds/wrap-up-lofi.wav' }])
   expect(songFor('wrap-up', 0)).toBe('sounds/wrap-up.wav')
-  expect(songFor('wrap-up', 2)).toBe('sounds/wrap-up-lofi.wav')
+  expect(songFor('wrap-up', 2)).toBe('sounds/wrap-up-dreamy.wav')
   expect(songFor('wrap-up', 3)).toBe('sounds/wrap-up.wav')
   expect(songFor('break', 1)).toBe('sounds/break.wav')
 })

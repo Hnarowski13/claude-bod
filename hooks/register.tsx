@@ -69,11 +69,11 @@ const FOCUS_SOUNDS = {
 // The music that loops quietly through a focus session's wrap-up and its
 // break (soft chords, made by sounds/make-break.py), and how loud: the
 // countdown has to be heard over it. The wrap-up songs take turns, one per
-// focus session: elevator music (sounds/make-wrap-up.py), a marimba groove
-// (make-wrap-up-marimba.py) and a lo-fi electric piano (make-wrap-up-lofi.py).
+// focus session: elevator music (sounds/make-wrap-up.py), a lo-fi electric
+// piano (make-wrap-up-lofi.py) and a mellow synth tune (make-wrap-up-dreamy.py).
 type MusicPhase = 'wrap-up' | 'break'
 const MUSIC_GAIN = 0.25
-const WRAP_UP_SONGS = ['sounds/wrap-up.wav', 'sounds/wrap-up-marimba.wav', 'sounds/wrap-up-lofi.wav']
+const WRAP_UP_SONGS = ['sounds/wrap-up.wav', 'sounds/wrap-up-lofi.wav', 'sounds/wrap-up-dreamy.wav']
 const BREAK_SONG = 'sounds/break.wav'
 
 // The song for this focus session's wrap-up or break.
