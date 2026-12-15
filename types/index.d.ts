@@ -44,6 +44,8 @@ export type Focus = {
   minutes?: number | null
   /** How many focus sessions she's earned today and not used, for the status line; left out on a forced break. */
   earned?: number
+  /** Counts up by one each focus session, so its wrap-up plays the next of the wrap-up songs. */
+  song?: number
   /** True once `/bod hush` turned the wrap-up music off for this session. */
   hushed?: boolean
   /** The band's line: time to wrap up, or why prompts are refused; null while the session runs. */

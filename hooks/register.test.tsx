@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import type { Focus, Nudge, SessionWork, Tasks } from '../types'
-import { bandRoom, calendarTime, cardTextRows, categoryDescription, fitter, plainTitle, prBar, workDescription, wrappedRows } from './register'
+import { bandRoom, calendarTime, cardTextRows, categoryDescription, fitter, plainTitle, prBar, songFor, workDescription, wrappedRows } from './register'
 
 const BAND = {
   plugin: 'bod',
@@ -1833,6 +1833,21 @@ test('the session that says to wrap up loops the elevator music until wrap-up en
 
   expect(world.isMusicOn).toBe(false)
   expect(world.clips).toHaveLength(1)
+})
+
+test('every focus session plays the next wrap-up song, and they take turns', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 300_000, goal: 'fix the sorting bug', line: "⏰ Time's up.", song: 4 }
+  world.focusSound = 'wrap-up'
+  await $.session.start(SESSION)
+  await clock.advance(5_000)
+
+  expect(world.clips).toEqual([{ asset: 'sounds/wrap-up-marimba.wav' }])
+  expect(songFor('wrap-up', 0)).toBe('sounds/wrap-up.wav')
+  expect(songFor('wrap-up', 2)).toBe('sounds/wrap-up-lofi.wav')
+  expect(songFor('wrap-up', 3)).toBe('sounds/wrap-up.wav')
+  expect(songFor('break', 1)).toBe('sounds/break.wav')
 })
 
 test('/bod hush stops the elevator music for the rest of wrap-up', async ($, on) => {

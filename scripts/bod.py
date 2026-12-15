@@ -382,7 +382,7 @@ def load_state():
         state["worked"] = raw.get("worked") or None
         # {"count", "at"}: today's merged PRs as last counted, and when.
         state["merged"] = raw.get("merged") or None
-        # {"started", "minutes", "goal"}: the last focus session she started.
+        # {"started", "minutes", "goal", "song"}: the last focus session she started.
         state["focus"] = raw.get("focus") or None
         # {"date", "done": {task: times}, "used"}: the tasks done that day, and the sessions they've paid for.
         state["earned"] = raw.get("earned") or None
@@ -504,6 +504,13 @@ RECALL_HOW = "/bod recall <in your own words>"
 def time_of_day(when):
     """3:42 pm."""
     return when.strftime("%-I:%M %p").lower()
+
+
+def next_song(state):
+    """The number of the wrap-up song for a new focus session: one more than
+    the last session's, so the songs take turns (the mod picks the song)."""
+    last = state["focus"].get("song", -1) if state["focus"] else -1
+    return last + 1
 
 
 def focus_phase(state, now):
@@ -814,7 +821,7 @@ def start_focus(state, now, args):
         return f"Earn this session first: do one of these, then check it off.\n{checklist(state, now)}"
 
     state["earned"] = {**earned, "used": earned["used"] + 1}
-    state["focus"] = {"started": now.isoformat(), "minutes": minutes, "goal": goal}
+    state["focus"] = {"started": now.isoformat(), "minutes": minutes, "goal": goal, "song": next_song(state)}
     state["unrested"] = {"date": now.date().isoformat(), "count": unrested_today(state, now) + 1}
     work_ends = now + timedelta(minutes=minutes)
     return (f"🎯 Focus session started: {minutes} minutes for \"{goal}\". "
@@ -1430,6 +1437,7 @@ def view(state, now, settings=None, worked=None, merged=None):
                   "stretches": break_stretches(state, phase),
                   "earned": sessions_left(earned_today(state, now)),
                   "hushed": bool(phase != "none" and state["focus"].get("hushed")),
+                  "song": state["focus"].get("song", 0) if phase != "none" else 0,
                   "line": focus_line(phase, phase_ends, goal)},
         "tasks": {"rows": task_rows(state, now), "left": sessions_left(earned_today(state, now))},
         "locked": out_lock or cap_lock or focus_lock_text(phase, phase_ends),
