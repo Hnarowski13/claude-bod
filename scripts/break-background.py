@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Turn this Claude's terminal background purple for a break, golden yellow once the
-break is over and no focus session is running, and back.
+break is over and no focus session is running, a slightly lighter blue-gray while
+wrapping up, and back.
 
-    break-background.py on    the break's color
-    break-background.py idle  the color for no focus session running
+    break-background.py on       the break's color
+    break-background.py idle     the color for no focus session running
+    break-background.py wrap-up  the color while a focus session wraps up
     break-background.py off   the terminal's own color again
 
 Claude Code's hooks have no terminal of their own (/dev/tty doesn't open), so
@@ -17,9 +19,17 @@ import sys
 # Dark, so a dark theme's text and the banner's green stay readable on it.
 BREAK_COLOR = "#3d1a5c"
 IDLE_COLOR = "#4d3800"
+# Only a little lighter than a dark theme's black: enough to notice that it's
+# time to wrap up without hearing the music.
+WRAP_UP_COLOR = "#232a33"
 # The standard terminal codes to set the background (OSC 11) and to go back
 # to the terminal's own (OSC 111).
-CODES = {"on": f"\033]11;{BREAK_COLOR}\a", "idle": f"\033]11;{IDLE_COLOR}\a", "off": "\033]111\a"}
+CODES = {
+    "on": f"\033]11;{BREAK_COLOR}\a",
+    "idle": f"\033]11;{IDLE_COLOR}\a",
+    "wrap-up": f"\033]11;{WRAP_UP_COLOR}\a",
+    "off": "\033]111\a",
+}
 
 
 def parent_terminal(pid):
@@ -40,7 +50,7 @@ def parent_terminal(pid):
 
 def main(args):
     if len(args) != 1 or args[0] not in CODES:
-        sys.exit("usage: break-background.py on|idle|off")
+        sys.exit("usage: break-background.py on|idle|wrap-up|off")
     terminal = parent_terminal(os.getpid())
     if terminal is None:
         return
