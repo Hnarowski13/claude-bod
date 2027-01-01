@@ -512,14 +512,14 @@ class Levels(unittest.TestCase):
 
     def test_done_counts_every_exercise_in_the_set(self):
         state = working(move=6)
-        bod.advance(state, NOW, NOT_OVER, {"level": "hard", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on", "music": "on", "claudes": 5, "snooze": 5})
+        bod.advance(state, NOW, NOT_OVER, {"level": "hard", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         bod.press(state, "done", NOW)
         self.assertEqual(state["moves"], 3)
 
     def test_a_bad_settings_file_falls_back_to_the_defaults(self):
         with open(bod.SETTINGS_PATH, "w") as fh:
             fh.write('{"level": "extreme", "every": 7, "kind": 15}')
-        self.assertEqual(bod.load_settings(), {"level": "easy", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on", "music": "on", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "easy", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
 
 
 class CommandLine(unittest.TestCase):
@@ -578,18 +578,18 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(run("level", "gentle").stdout.strip(), "Your level is now gentle: one gentle movement per nudge.")
         self.assertEqual(run("level", "hard").stdout.strip(), "Your level is now hard: 3 exercises with more reps per nudge.")
         self.assertEqual(run("every", "15").stdout.strip(), "Your exercises are now every 15 minutes.")
-        self.assertEqual(bod.load_settings(), {"level": "hard", "move": "on", "every": 15, "kindness": "on", "kind": 15, "check": "on", "music": "on", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "hard", "move": "on", "every": 15, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         self.assertEqual(run("settings").stdout.strip(), "Claude Bod is on hard: 3 exercises with more reps every 15 minutes, something kind every 15, at most 5 Claudes open at once.")
         both = run("level", "medium", "every", "10")
         self.assertEqual(both.stdout.strip(), "Your level is now medium: 2 exercises per nudge. Your exercises are now every 10 minutes.")
-        self.assertEqual(bod.load_settings(), {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 15, "check": "on", "music": "on", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         short = run("level", "hard", "15")
         self.assertEqual(short.stdout.strip(), "Your level is now hard: 3 exercises with more reps per nudge. Your exercises are now every 15 minutes.")
-        self.assertEqual(bod.load_settings(), {"level": "hard", "move": "on", "every": 15, "kindness": "on", "kind": 15, "check": "on", "music": "on", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "hard", "move": "on", "every": 15, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         run("level", "medium", "every", "10")
         half_bad = run("level", "easy", "every", "7")
         self.assertEqual(half_bad.returncode, 1)
-        self.assertEqual(bod.load_settings(), {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 15, "check": "on", "music": "on", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         bad = run("every", "7")
         self.assertEqual(bad.returncode, 1)
         self.assertEqual(bad.stdout.strip(), "Pick one of: 5, 10, 15. It's 10 now.")
@@ -611,10 +611,10 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(run("snooze", "7").stdout.strip(), "Pick one of: 2, 5, 10, 15. It's 10 now.")
         self.assertEqual(json.loads(run("choices").stdout), {
             "settings": {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 30, "check": "on",
-                         "music": "on", "claudes": 3, "snooze": 10},
+                         "music": "on", "sounds": "off", "claudes": 3, "snooze": 10},
             "choices": {"level": ["gentle", "chair", "taichi", "easy", "medium", "hard"], "move": ["on", "off"], "every": [5, 10, 15],
                         "kindness": ["on", "off"], "kind": [5, 10, 15, 30, 45], "check": ["on", "off"],
-                        "music": ["on", "off"], "claudes": list(range(1, 11)), "snooze": [2, 5, 10, 15]},
+                        "music": ["on", "off"], "sounds": ["on", "off"], "claudes": list(range(1, 11)), "snooze": [2, 5, 10, 15]},
         })
         self.assertIn("- Level: medium (2 exercises per nudge) · /bod level gentle|chair|taichi|easy|medium|hard", lines)
         self.assertIn("- Exercise every 10 minutes of work · /bod move every 5|10|15 · /bod move off", lines)
@@ -728,6 +728,49 @@ class MusicBreak(unittest.TestCase):
             self.assertIn("- Music break: off · /bod music on", run("info").splitlines())
             self.assertEqual(run("music", "on"), "The music break is on, every 60 minutes.")
             self.assertIn("- Music break every 60 minutes · /bod music off", run("info").splitlines())
+
+
+class FocusSounds(unittest.TestCase):
+    """`/bod sounds`: off until she turns them on."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "state.json")
+        self.env = {**os.environ, "BOD_STATE": self.path, "BOD_GH": "/nonexistent/gh",
+                    "BOD_SETTINGS": os.path.join(folder.name, "settings.json")}
+
+    def run_bod(self, *args):
+        return subprocess.run([sys.executable, os.path.join(HERE, "bod.py"), *args],
+                              env=self.env, capture_output=True, text=True, check=True).stdout.strip()
+
+    def wrap_up_starts(self):
+        now = datetime.now().astimezone()
+        with mock.patch.object(bod, "STATE_PATH", self.path):
+            bod.save_state(focusing(working(now), started=now - minutes(60)))
+
+    def test_off_by_default_with_nothing_to_say_or_count(self):
+        self.wrap_up_starts()
+        reply = json.loads(self.run_bod("tick"))
+        self.assertEqual(reply["focus"]["phase"], "wrap-up")
+        self.assertFalse(reply["sounds"])
+        self.assertNotIn("sound", reply)
+        self.assertFalse(json.loads(self.run_bod("countdown"))["countdown"])
+        self.assertEqual(self.run_bod("hush"), "No music to hush: focus session sounds are off.")
+
+    def test_on_they_play(self):
+        self.assertEqual(self.run_bod("sounds", "on"), "Focus session sounds are on: the voices, time warnings and music.")
+        self.wrap_up_starts()
+        reply = json.loads(self.run_bod("tick"))
+        self.assertTrue(reply["sounds"])
+        self.assertEqual(reply["sound"], "wrap-up")
+        self.assertIn("- Focus session sounds (voices, time warnings, music): on · /bod sounds on|off", self.run_bod("info"))
+
+    def test_a_moment_passed_with_them_off_never_rings_late(self):
+        self.wrap_up_starts()
+        self.run_bod("tick")
+        self.run_bod("sounds", "on")
+        self.assertNotIn("sound", json.loads(self.run_bod("tick")))
 
 
 class OffReminder(unittest.TestCase):

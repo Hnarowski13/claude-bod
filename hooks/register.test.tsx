@@ -74,6 +74,8 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     isCounter: true,
     // What the next tick says to play for the focus session, as bod.py would; cleared once said.
     focusSound: null as 'wrap-up' | 'last-minute' | 'break' | 'break-over' | null,
+    // Whether `/bod sounds` is on.
+    hasSounds: true,
     hasBeeped: false,
     // Wide enough for the engine to place a panel the mod opens on its own.
     isWide: false,
@@ -239,8 +241,8 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
 
     if (command === 'choices') {
       return ok(JSON.stringify({
-        settings: { level: 'easy', move: world.move, every: 5, kindness: 'on', kind: 15, check: 'on', music: 'on', claudes: 5, snooze: 5 },
-        choices: { level: ['gentle', 'easy', 'medium', 'hard'], move: ['on', 'off'], every: [5, 10, 15], kindness: ['on', 'off'], kind: [5, 10, 15, 30, 45], check: ['on', 'off'], music: ['on', 'off'], claudes: Array.from({ length: 10 }, (_, i) => i + 1), snooze: [2, 5, 10, 15] },
+        settings: { level: 'easy', move: world.move, every: 5, kindness: 'on', kind: 15, check: 'on', music: 'on', sounds: world.hasSounds ? 'on' : 'off', claudes: 5, snooze: 5 },
+        choices: { level: ['gentle', 'easy', 'medium', 'hard'], move: ['on', 'off'], every: [5, 10, 15], kindness: ['on', 'off'], kind: [5, 10, 15, 30, 45], check: ['on', 'off'], music: ['on', 'off'], sounds: ['on', 'off'], claudes: Array.from({ length: 10 }, (_, i) => i + 1), snooze: [2, 5, 10, 15] },
       }))
     }
 
@@ -252,6 +254,12 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       world.commands.push(e.argv.slice(2).join(' '))
 
       return ok(`Claude Bod is on ${e.argv.slice(3).join(' ')}.\n`)
+    }
+
+    if (command === 'sounds') {
+      world.hasSounds = e.argv[3] === 'on'
+
+      return ok(`Focus session sounds are ${e.argv[3]}.\n`)
     }
 
     if (command === 'show') {
@@ -399,7 +407,7 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
     }
 
     return ok(
-      JSON.stringify({ now: clock.now(), nudge: world.nudge, stop: null, next: world.next, paused: world.paused, worked: world.worked, merged: world.merged, focus: world.focus, tasks: world.tasks, locked: world.locked, skips: world.skips, ...said })
+      JSON.stringify({ now: clock.now(), nudge: world.nudge, stop: null, next: world.next, paused: world.paused, worked: world.worked, merged: world.merged, focus: world.focus, tasks: world.tasks, locked: world.locked, skips: world.skips, sounds: world.hasSounds, ...said })
     )
   })
 
@@ -1867,6 +1875,40 @@ test('/bod hush stops the elevator music for the rest of wrap-up', async ($, on)
   await clock.advance(60_000)
 
   expect(world.clips).toHaveLength(1)
+})
+
+test('/bod sounds off stops the music that is playing and the countdown', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'wrap-up', ends: START + 60_000, goal: 'fix the sorting bug', line: "⏰ Time's up." }
+  world.focusSound = 'wrap-up'
+  await $.session.start(SESSION)
+  await clock.advance(40_000)
+
+  expect(world.isMusicOn).toBe(true)
+  const spoken = world.spoken.length
+
+  expect((await $.command.run(BOD('sounds off'))).text).toBe('Focus session sounds are off.')
+  expect(world.isMusicOn).toBe(false)
+
+  await clock.advance(30_000)
+
+  expect(world.spoken).toHaveLength(spoken)
+})
+
+test('with the sounds off, starting and earning a focus session is silent', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.hasSounds = false
+  await $.session.start(SESSION)
+
+  await $.command.run(BOD('did walk'))
+  await $.command.run(BOD('focus 60 fix the sorting bug'))
+  await clock.advance(5_000)
+
+  expect(world.commands).toContain('focus 60 fix the sorting bug')
+  expect(world.spoken).toEqual([])
+  expect(world.played).toEqual([])
 })
 
 test('a focus session hushed before its wrap-up says to wrap up but plays no music', async ($, on) => {

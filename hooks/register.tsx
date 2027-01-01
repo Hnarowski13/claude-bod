@@ -35,6 +35,7 @@
 // with every setting, closed again on Save, Cancel or Esc. Exercises,
 // kindness, the check-in and the music break can each be switched off there,
 // or with `/bod move off`, `/bod kind off`, `/bod check off` and `/bod music off`.
+// Everything a focus session says or plays is off until `/bod sounds on`.
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
@@ -352,6 +353,8 @@ type Background = 'on' | 'idle' | 'wrap-up' | 'off'
 let background: Background = 'off'
 // The music this session is playing, for which phase, and how to stop it.
 let music: { phase: MusicPhase; stop: AbortController } | null = null
+// Whether focus sessions may make any sound, as bod.py last said.
+let hasFocusSounds = false
 // What she typed after `/bod focus` when no session was earned yet
 // (`60 fix the sorting bug`). The next task she checks off starts it.
 let wantedFocus: string[] | null = null
@@ -392,9 +395,13 @@ const EARNED_SOUND = '/System/Library/PrivateFrameworks/ToneLibrary.framework/Ve
 // How bod.py's answer starts when a task is checked off.
 const CHECKED_OFF = '✅'
 
-// Plays a sound file without waiting for it. A sound that can't play never
-// gets in the way.
+// Plays one of the sounds for earning a focus session, without waiting for
+// it. A sound that can't play never gets in the way.
 function playSound($: EngineInterface, file: string) {
+  if (!hasFocusSounds) {
+    return
+  }
+
   void $.process.run(['afplay', file]).catch(() => undefined)
 }
 
@@ -479,7 +486,7 @@ async function startFocus($: EngineInterface, args: string[]): Promise<string> {
   // Not awaited: the session doesn't wait for the words. They're in the chat
   // too, so nothing plays instead when they can't be said.
   if (focus?.phase === 'working' && focus.minutes) {
-    void $.audio.speak(`Starting focus sesh, ${focus.minutes} minutes. ${focus.goal ?? ''}`, { voice: FOCUS_VOICE }).catch(() => undefined)
+    void say($, `Starting focus sesh, ${focus.minutes} minutes. ${focus.goal ?? ''}`)
     await logToCalendar($, focus.minutes, focus.goal ?? '')
   }
 
@@ -671,6 +678,13 @@ export const workDescription = (prs: SessionWork['prs']) => {
   return [...list('Merged:', prs.filter(pr => pr.merged)), ...list('In progress:', prs.filter(pr => !pr.merged))].join('<br><br>')
 }
 
+// Says it in the focus session's voice, unless its sounds are off.
+async function say($: EngineInterface, text: string) {
+  if (hasFocusSounds) {
+    await $.audio.speak(text, { voice: FOCUS_VOICE }).catch(() => undefined)
+  }
+}
+
 // Says where the focus session is, or plays its sound when it can't be said.
 async function announce($: EngineInterface, moment: keyof typeof FOCUS_WORDS) {
   const { voice, text } = FOCUS_WORDS[moment]
@@ -706,12 +720,12 @@ async function hush($: EngineInterface): Promise<string> {
   return said
 }
 
-// Stops the music once its phase is over, `/bod hush` turns it off, or a
-// forced break cuts it short.
+// Stops the music once its phase is over, `/bod hush` or `/bod sounds off`
+// turns it off, or a forced break cuts it short.
 function stopMusic(focus: Focus | null | undefined, at: number) {
   const isItsPhase = music !== null && focus?.phase === music.phase && focus.ends !== null && focus.ends > at
 
-  if (!isItsPhase || focus?.hushed) {
+  if (!isItsPhase || focus?.hushed || !hasFocusSounds) {
     music?.stop.abort()
     music = null
   }
@@ -767,7 +781,7 @@ async function countDown($: EngineInterface, ends: number) {
   for (let left = Math.min(COUNT_FROM, Math.floor((ends - at) / COUNT_STEP_MS)); left > 0; left -= 1) {
     const number = String(left)
 
-    $.clock.after(Math.max(0, ends - left * COUNT_STEP_MS - at), () => void $.audio.speak(number, { voice: FOCUS_VOICE }).catch(() => undefined))
+    $.clock.after(Math.max(0, ends - left * COUNT_STEP_MS - at), () => void say($, number))
   }
 
   // Straight to the break's words, not up to 5 seconds later.
@@ -824,6 +838,8 @@ async function bod($: EngineInterface, command: Command, sessionId?: string): Pr
 
     const { nudge, stop, next = null, paused = false, worked = null, skips = 0, merged = null, focus = null, tasks = null, ...rest } = JSON.parse(stdout) as Reply
 
+    hasFocusSounds = rest.sounds === true
+
     await show($, withPreview({ nudge, stop, next, paused, worked, skips, merged, focus, tasks }, rest.now), rest.now)
 
     // A focus session just hit wrap-up or its break, and bod.py picked this session to ring.
@@ -871,6 +887,7 @@ const ROWS: { key: Setting; label: string; unit: string }[] = [
   { key: 'kind', label: 'Kindness every', unit: ' min' },
   { key: 'check', label: 'Check-in', unit: '' },
   { key: 'music', label: 'Music break', unit: '' },
+  { key: 'sounds', label: 'Focus sounds', unit: '' },
   { key: 'claudes', label: 'Claude cap', unit: '' },
   { key: 'snooze', label: 'Snooze', unit: ' min' },
 ]
@@ -1410,8 +1427,8 @@ export const register: Register = on => {
 
     await $.command.register({
       name: 'bod',
-      description: 'Check off a task to earn a focus session (tasks for the list, or did <task>; undo <task> takes it back), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), turn off its wrap-up and break music (hush), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in or the music break off (config: all of them in one form)',
-      argumentHint: '[tasks] [tasks clear] [did <task>] [undo <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [hush] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music on|off]',
+      description: 'Check off a task to earn a focus session (tasks for the list, or did <task>; undo <task> takes it back), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), turn off its wrap-up and break music (hush), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in, the music break or every focus session sound (sounds) on or off (config: all of them in one form)',
+      argumentHint: '[tasks] [tasks clear] [did <task>] [undo <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [hush] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music|sounds on|off]',
     })
 
     $.clock.every(POLL_MS, () => void poll($).catch(() => undefined))
@@ -1450,6 +1467,16 @@ export const register: Register = on => {
 
     if (!kindNow && !moveNow && (setting === 'level' || setting === 'every' || setting === 'kind' || setting === 'move' || setting === 'check' || setting === 'music' || setting === 'claudes' || setting === 'snooze' || setting === 'info')) {
       return { text: await settings($, args) }
+    }
+
+    // The tick after it is what stops music that's playing straight away.
+    if (setting === 'sounds') {
+      const said = await settings($, args)
+      const reply = await bod($, 'tick')
+
+      stopMusic(reply?.focus, reply?.now ?? 0)
+
+      return { text: said }
     }
 
     if (setting === 'config') {
