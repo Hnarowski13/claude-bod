@@ -23,7 +23,8 @@
 // she gets 5 minutes to wrap up, then a 10 minute break before the next.
 // Every prompt sent during a session goes in its log; at wrap-up she's asked
 // (if she likes) to say what it worked on from memory with `/bod recall`,
-// then sees the log. `/bod log` shows today's sessions.
+// then sees the log. `/bod log` shows today's sessions. `/bod focus off`
+// switches sessions off, and prompts go through without one.
 //
 // After every 2 focus sessions without a forced break, the break asks (in the
 // Claude she last used) if it should be an hour instead of 10 minutes.
@@ -887,6 +888,7 @@ const ROWS: { key: Setting; label: string; unit: string }[] = [
   { key: 'kind', label: 'Kindness every', unit: ' min' },
   { key: 'check', label: 'Check-in', unit: '' },
   { key: 'music', label: 'Music break', unit: '' },
+  { key: 'focus', label: 'Focus sessions', unit: '' },
   { key: 'sounds', label: 'Focus sounds', unit: '' },
   { key: 'claudes', label: 'Claude cap', unit: '' },
   { key: 'snooze', label: 'Snooze', unit: ' min' },
@@ -1427,8 +1429,8 @@ export const register: Register = on => {
 
     await $.command.register({
       name: 'bod',
-      description: 'Check off a task to earn a focus session (tasks for the list, or did <task>; undo <task> takes it back), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), turn off its wrap-up and break music (hush), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in, the music break or every focus session sound (sounds) on or off (config: all of them in one form)',
-      argumentHint: '[tasks] [tasks clear] [did <task>] [undo <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [hush] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music|sounds on|off]',
+      description: 'Check off a task to earn a focus session (tasks for the list, or did <task>; undo <task> takes it back), start one (focus <minutes> <goal>) or a forced break from Claude (out <minutes> <activity>), look back on it (recall <what you remember>, log), turn off its wrap-up and break music (hush), exercise or be kind right now, or set the level, how often to exercise or be kind, how many Claudes may be open and how long a snooze lasts, or switch exercises, kindness, the check-in, the music break, focus sessions (focus off) or just their sounds (sounds) on or off (config: all of them in one form)',
+      argumentHint: '[tasks] [tasks clear] [did <task>] [undo <task>] [focus 5|10|15|20|25|30|45|60|75|90 <goal>] [hush] [out 10|15|20|30|45|60|90|120 <activity>] [out emergency <what happened>] [recall <what we worked on>] [log] [config] [info] [now] [move now] [kind now] [show break] [level gentle|chair|taichi|easy|medium|hard] [move every 5|10|15] [kind every 5|10|15|30|45] [claudes 1-10] [snooze 2|5|10|15] [move|kind|check|music|focus|sounds on|off]',
     })
 
     $.clock.every(POLL_MS, () => void poll($).catch(() => undefined))
@@ -1469,8 +1471,11 @@ export const register: Register = on => {
       return { text: await settings($, args) }
     }
 
-    // The tick after it is what stops music that's playing straight away.
-    if (setting === 'sounds') {
+    // `/bod focus off` switches sessions off; with anything after it, it starts one.
+    const isFocusSwitch = setting === 'focus' && args.length === 2 && (args[1] === 'on' || args[1] === 'off')
+
+    // The tick after it is what shows the change, and stops music that's playing, straight away.
+    if (setting === 'sounds' || isFocusSwitch) {
       const said = await settings($, args)
       const reply = await bod($, 'tick')
 

@@ -63,6 +63,10 @@ Entry points:
                   Everything a focus session says or plays: the voices, the
                   time warnings, the countdown, the music, and the sounds for
                   earning one (off by default).
+  bod.py focus on | off
+                  Focus sessions altogether (on by default). While they're
+                  off, prompts go through without one, and turning them off
+                  ends the one that's running, or its break.
   bod.py snooze 2 | 5 | 10 | 15
                   How many minutes "not now" puts a nudge off for (bare
                   `snooze` is the button itself).
@@ -229,11 +233,11 @@ SWITCH_CHOICES = ("on", "off")
 # The setting that switches each nudge on or off ("kind on|off" sets kindness).
 SWITCH = {"move": "move", "kind": "kindness", "check": "check", "music": "music"}
 DEFAULT_SETTINGS = {"level": "easy", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on",
-                    "music": "on", "sounds": "off", "claudes": 5, "snooze": 5}
+                    "music": "on", "focus": "on", "sounds": "off", "claudes": 5, "snooze": 5}
 # What each setting may be, in the order /bod config shows them.
 CHOICES = {"level": tuple(LEVELS), "move": SWITCH_CHOICES, "every": EVERY_CHOICES, "kindness": SWITCH_CHOICES,
-           "kind": KIND_CHOICES, "check": SWITCH_CHOICES, "music": SWITCH_CHOICES, "sounds": SWITCH_CHOICES,
-           "claudes": CLAUDES_CHOICES, "snooze": SNOOZE_CHOICES}
+           "kind": KIND_CHOICES, "check": SWITCH_CHOICES, "music": SWITCH_CHOICES, "focus": SWITCH_CHOICES,
+           "sounds": SWITCH_CHOICES, "claudes": CLAUDES_CHOICES, "snooze": SNOOZE_CHOICES}
 
 # (what to do, with {} for how many, how many on easy, whether it's seconds
 # to count down from rather than reps)
@@ -503,6 +507,7 @@ FOCUS_HOW = (
     f"(minutes: {', '.join(map(str, FOCUS_CHOICES))})"
 )
 RECALL_HOW = "/bod recall <in your own words>"
+FOCUS_OFF = "Focus sessions are off. Turn them back on: /bod focus on"
 
 
 def time_of_day(when):
@@ -676,7 +681,11 @@ def task_rows(state, now):
 
 
 def task_command(mode, args):
-    """`bod.py tasks`, `tasks clear`, `did <task>` and `undo <task>`."""
+    """`bod.py tasks`, `tasks clear`, `did <task>` and `undo <task>`. They only
+    earn focus sessions, so there's nothing to do while those are off."""
+    if not has_focus(load_settings()):
+        print(FOCUS_OFF)
+        return
     now = datetime.now().astimezone()
     with locked():
         state = load_state() or fresh_state(now)
@@ -923,6 +932,9 @@ def session_work():
 
 
 def focus(args):
+    if not has_focus(load_settings()):
+        print(FOCUS_OFF)
+        return
     now = datetime.now().astimezone()
     with locked():
         state = load_state() or fresh_state(now)
@@ -959,6 +971,9 @@ def hush():
 
 def focus_check(args):
     """Prints why a session wouldn't start, or nothing. Tries it on state that's never saved."""
+    if not has_focus(load_settings()):
+        print(FOCUS_OFF)
+        return
     now = datetime.now().astimezone()
     with locked():
         state = load_state() or fresh_state(now)
@@ -1173,6 +1188,11 @@ def kindness(state, due):
 def is_on(settings, kind):
     """Whether a nudge is switched on; one with no switch (the switched-off reminder) always is."""
     return kind not in SWITCH or settings[SWITCH[kind]] == "on"
+
+
+def has_focus(settings):
+    """Whether focus sessions are switched on."""
+    return settings["focus"] == "on"
 
 
 def mod_alive(state, now):
@@ -1402,6 +1422,7 @@ def view(state, now, settings=None, worked=None, merged=None):
     "merged" is today's merged PRs against the daily cap, when they were counted;
     "focus" is where the focus session stands (its phase, when that ends, its goal) and how many she's earned and not used;
     "tasks" is today's checklist and how many sessions it has left to use;
+    both are None while focus sessions are off (a forced break still shows);
     "locked" is why prompts are refused: she's on a forced break, today's hours
     are past the hard cap, or no focus session is running. None while they may
     go through. A forced break stands in for the focus session, and no nudge
@@ -1410,6 +1431,7 @@ def view(state, now, settings=None, worked=None, merged=None):
     def ms(when):
         return int(when.timestamp() * 1000)
 
+    focus_on = has_focus({**DEFAULT_SETTINGS, **(settings or load_settings())})
     phase, phase_ends = focus_phase(state, now)
     goal = state["focus"]["goal"] if phase != "none" else None
     cap_lock = lock_text(worked) if worked is not None and over_cap(worked) else None
@@ -1439,6 +1461,7 @@ def view(state, now, settings=None, worked=None, merged=None):
         "merged": {"count": merged, "cap": DAILY_PR_CAP} if merged is not None else None,
         "focus": {"phase": "out", "ends": ms(out_until), "goal": state["out"]["activity"], "minutes": None,
                   "line": f"🚶 {out_lock}"} if out_until else
+                 None if not focus_on else
                  {"phase": phase, "ends": ms(phase_ends) if phase_ends else None, "goal": goal,
                   "minutes": state["focus"]["minutes"] if phase != "none" else None,
                   "stretches": break_stretches(state, phase),
@@ -1446,8 +1469,8 @@ def view(state, now, settings=None, worked=None, merged=None):
                   "hushed": bool(phase != "none" and state["focus"].get("hushed")),
                   "song": state["focus"].get("song", 0) if phase != "none" else 0,
                   "line": focus_line(phase, phase_ends, goal)},
-        "tasks": {"rows": task_rows(state, now), "left": sessions_left(earned_today(state, now))},
-        "locked": out_lock or cap_lock or focus_lock_text(phase, phase_ends),
+        "tasks": {"rows": task_rows(state, now), "left": sessions_left(earned_today(state, now))} if focus_on else None,
+        "locked": out_lock or cap_lock or (focus_lock_text(phase, phase_ends) if focus_on else None),
     }
 
 
@@ -1596,6 +1619,15 @@ def describe(settings):
 def info(settings):
     """Every setting, one per line: her choices first, then the ones fixed in this file."""
     what = per_nudge(settings["level"])
+    focus_lines = [
+        f"- Focus session sounds (voices, time warnings, music): {settings['sounds']} · /bod sounds on|off",
+        (f"- Focus sessions: prompts only go through during one, then {WRAP_UP_MINUTES} minutes to wrap up "
+         f"and a {FOCUS_BREAK_MINUTES} minute break · {FOCUS_HOW} · /bod focus off"),
+        "- Tasks: each one you do earns a focus session of any length, until midnight · /bod tasks to check them off, remove one or clear them all · /bod did <task> · /bod undo <task>",
+        (f"- Body question: after every {SESSIONS_PER_BODY_QUESTION} focus sessions without a forced break, "
+         f"Bod asks if the break should be {LONGER_BREAK_MINUTES} minutes instead of {FOCUS_BREAK_MINUTES}"),
+        "- Focus log: every prompt in a session is kept · /bod log for today's · /bod recall <in your own words> to test your memory first",
+    ] if has_focus(settings) else ["- Focus sessions: off, so prompts go through without one · /bod focus on"]
     return "\n".join([
         "Claude Bod settings (/bod config to change them in one form):",
         f"- Level: {settings['level']} ({what} per nudge) · /bod level {'|'.join(LEVELS)}",
@@ -1608,17 +1640,11 @@ def info(settings):
          if is_on(settings, "check") else "- Workflow check-in: off · /bod check on"),
         (f"- Music break every {MUSIC_MINUTES} minutes · /bod music off"
          if is_on(settings, "music") else "- Music break: off · /bod music on"),
-        f"- Focus session sounds (voices, time warnings, music): {settings['sounds']} · /bod sounds on|off",
         f"- Snooze: {settings['snooze']} minutes · /bod snooze {'|'.join(map(str, SNOOZE_CHOICES))}",
         f"- Away for {BREAK_MINUTES} minutes counts as a break and restarts the timers",
         f"- Daily cap: {DAILY_CAP_HOURS} hours, then prompts are refused until midnight",
-        (f"- Focus sessions: prompts only go through during one, then {WRAP_UP_MINUTES} minutes to wrap up "
-         f"and a {FOCUS_BREAK_MINUTES} minute break · {FOCUS_HOW}"),
-        "- Tasks: each one you do earns a focus session of any length, until midnight · /bod tasks to check them off, remove one or clear them all · /bod did <task> · /bod undo <task>",
+        *focus_lines,
         f"- Forced break: no prompts in any Claude until it's over, unless there's an emergency · {OUT_HOW}",
-        (f"- Body question: after every {SESSIONS_PER_BODY_QUESTION} focus sessions without a forced break, "
-         f"Bod asks if the break should be {LONGER_BREAK_MINUTES} minutes instead of {FOCUS_BREAK_MINUTES}"),
-        "- Focus log: every prompt in a session is kept · /bod log for today's · /bod recall <in your own words> to test your memory first",
         f"- Take a break after {STRETCH_LIMIT_MINUTES} minutes without one (/work-check)",
     ])
 
@@ -1639,7 +1665,7 @@ def choose(args):
     for key, value in zip(args[::2], args[1::2]):
         if key == "kind" and value in SWITCH_CHOICES:
             key = SWITCH["kind"]
-        if key in ("move", "kindness", "check", "music", "sounds"):
+        if key in ("move", "kindness", "check", "music", "focus", "sounds"):
             choices = SWITCH_CHOICES
         elif key == "every":
             value = int(value) if value.isdigit() else None
@@ -1657,7 +1683,7 @@ def choose(args):
             choices = tuple(LEVELS)
         else:
             print(f"Use: level {'|'.join(LEVELS)}, move every 5|10|15, kind every 5|10|15|30|45, claudes 1-10, "
-                  "snooze 2|5|10|15, move on|off, kind on|off, check on|off, music on|off, sounds on|off.")
+                  "snooze 2|5|10|15, move on|off, kind on|off, check on|off, music on|off, focus on|off, sounds on|off.")
             sys.exit(1)
         if value not in choices:
             pick = (f"Pick a number from {choices[0]} to {choices[-1]}." if isinstance(choices, range)
@@ -1669,6 +1695,8 @@ def choose(args):
     switch_on_by_minutes(settings, keys)
     save_settings(settings)
     drop_switched_off(settings)
+    if not has_focus(settings):
+        end_focus()
     print(" ".join(confirm(key, settings, before) for key in dict.fromkeys(keys)))
 
 
@@ -1719,6 +1747,16 @@ def drop_switched_off(settings):
             save_state(state)
 
 
+def end_focus():
+    """Ends the focus session, or its break, when sessions are switched off. It's kept in the history."""
+    with locked():
+        state = load_state()
+        if state and state.get("focus"):
+            keep_in_history(state["focus"])
+            state["focus"] = None
+            save_state(state)
+
+
 def confirm(key, settings, before):
     """One line saying what a setting is now (and, for the Claude cap, what it was)."""
     if key == "level":
@@ -1741,6 +1779,9 @@ def confirm(key, settings, before):
     if key == "music":
         return (f"The music break is on, every {MUSIC_MINUTES} minutes." if is_on(settings, "music")
                 else "The music break is off.")
+    if key == "focus":
+        return ("Focus sessions are on: prompts only go through during one. /bod tasks to earn one." if has_focus(settings)
+                else "Focus sessions are off: prompts go through without one.")
     if key == "sounds":
         return f"Focus session sounds are {settings['sounds']}: the voices, time warnings and music."
     if key == "snooze":
@@ -1786,6 +1827,8 @@ if __name__ == "__main__":
     elif mode in ("tick", "now", "kindnow", "go", "swap", "done", "snooze", "beep", "countdown") and not (mode == "snooze" and sys.argv[2:]):
         mod(mode, sys.argv[2] if mode == "tick" and sys.argv[2:] else None)
     elif mode in ("level", "every", "kind", "claudes", "snooze", "move", "check", "music", "sounds"):
+        choose(sys.argv[1:])
+    elif mode == "focus" and sys.argv[2:] in (["on"], ["off"]):
         choose(sys.argv[1:])
     elif mode == "focus":
         focus(sys.argv[2:])
