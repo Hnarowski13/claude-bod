@@ -59,6 +59,10 @@ Entry points:
   bod.py move on | off, kind on | off, check on | off, music on | off
                   Exercises, kindness nudges, the workflow check-in or the
                   music break on or off, each on its own (on by default).
+  bod.py sounds on | off
+                  Everything a focus session says or plays: the voices, the
+                  time warnings, the countdown, the music, and the sounds for
+                  earning one (off by default).
   bod.py snooze 2 | 5 | 10 | 15
                   How many minutes "not now" puts a nudge off for (bare
                   `snooze` is the button itself).
@@ -225,11 +229,11 @@ SWITCH_CHOICES = ("on", "off")
 # The setting that switches each nudge on or off ("kind on|off" sets kindness).
 SWITCH = {"move": "move", "kind": "kindness", "check": "check", "music": "music"}
 DEFAULT_SETTINGS = {"level": "easy", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on",
-                    "music": "on", "claudes": 5, "snooze": 5}
+                    "music": "on", "sounds": "off", "claudes": 5, "snooze": 5}
 # What each setting may be, in the order /bod config shows them.
 CHOICES = {"level": tuple(LEVELS), "move": SWITCH_CHOICES, "every": EVERY_CHOICES, "kindness": SWITCH_CHOICES,
-           "kind": KIND_CHOICES, "check": SWITCH_CHOICES, "music": SWITCH_CHOICES, "claudes": CLAUDES_CHOICES,
-           "snooze": SNOOZE_CHOICES}
+           "kind": KIND_CHOICES, "check": SWITCH_CHOICES, "music": SWITCH_CHOICES, "sounds": SWITCH_CHOICES,
+           "claudes": CLAUDES_CHOICES, "snooze": SNOOZE_CHOICES}
 
 # (what to do, with {} for how many, how many on easy, whether it's seconds
 # to count down from rather than reps)
@@ -942,6 +946,9 @@ def hush_music(state, now):
 
 
 def hush():
+    if load_settings()["sounds"] == "off":
+        print("No music to hush: focus session sounds are off.")
+        return
     now = datetime.now().astimezone()
     with locked():
         state = load_state() or fresh_state(now)
@@ -1494,21 +1501,23 @@ def remember(key, value, now):
 
 def mod(button, session_id=None):
     now = datetime.now().astimezone()
+    has_sounds = load_settings()["sounds"] == "on"
     with locked():
         state = load_state() or fresh_state(now)
         said = {}
         if button == "tick":
             state["mod_seen"] = now
             advance(state, now)
+            # Asked even with the sounds off, so none rings late once they're back on.
             sound = focus_sound(state, now)
-            if sound:
+            if sound and has_sounds:
                 said = {"sound": sound}
             if claim_body_question(state, now, session_id):
                 said["bodyQuestion"] = True
             if claim_calendar(state, now, session_id):
                 said["calendar"] = True
         elif button == "countdown":
-            said = {"countdown": claim_countdown(state, now)}
+            said = {"countdown": has_sounds and claim_countdown(state, now)}
         elif button == "now":
             right_now(state, now)
         elif button == "kindnow":
@@ -1527,7 +1536,7 @@ def mod(button, session_id=None):
         merged = merged_today(now)
         if merged is not None:
             remember("merged", {"count": merged}, now)
-    print(json.dumps({**view(state, now, worked=worked, merged=merged), **said}))
+    print(json.dumps({**view(state, now, worked=worked, merged=merged), "sounds": has_sounds, **said}))
 
 
 def show(kind):
@@ -1599,6 +1608,7 @@ def info(settings):
          if is_on(settings, "check") else "- Workflow check-in: off · /bod check on"),
         (f"- Music break every {MUSIC_MINUTES} minutes · /bod music off"
          if is_on(settings, "music") else "- Music break: off · /bod music on"),
+        f"- Focus session sounds (voices, time warnings, music): {settings['sounds']} · /bod sounds on|off",
         f"- Snooze: {settings['snooze']} minutes · /bod snooze {'|'.join(map(str, SNOOZE_CHOICES))}",
         f"- Away for {BREAK_MINUTES} minutes counts as a break and restarts the timers",
         f"- Daily cap: {DAILY_CAP_HOURS} hours, then prompts are refused until midnight",
@@ -1629,7 +1639,7 @@ def choose(args):
     for key, value in zip(args[::2], args[1::2]):
         if key == "kind" and value in SWITCH_CHOICES:
             key = SWITCH["kind"]
-        if key in ("move", "kindness", "check", "music"):
+        if key in ("move", "kindness", "check", "music", "sounds"):
             choices = SWITCH_CHOICES
         elif key == "every":
             value = int(value) if value.isdigit() else None
@@ -1647,7 +1657,7 @@ def choose(args):
             choices = tuple(LEVELS)
         else:
             print(f"Use: level {'|'.join(LEVELS)}, move every 5|10|15, kind every 5|10|15|30|45, claudes 1-10, "
-                  "snooze 2|5|10|15, move on|off, kind on|off, check on|off, music on|off.")
+                  "snooze 2|5|10|15, move on|off, kind on|off, check on|off, music on|off, sounds on|off.")
             sys.exit(1)
         if value not in choices:
             pick = (f"Pick a number from {choices[0]} to {choices[-1]}." if isinstance(choices, range)
@@ -1731,6 +1741,8 @@ def confirm(key, settings, before):
     if key == "music":
         return (f"The music break is on, every {MUSIC_MINUTES} minutes." if is_on(settings, "music")
                 else "The music break is off.")
+    if key == "sounds":
+        return f"Focus session sounds are {settings['sounds']}: the voices, time warnings and music."
     if key == "snooze":
         return f"Not now puts a nudge off for {settings['snooze']} minutes."
     if settings["claudes"] == before["claudes"]:
@@ -1773,7 +1785,7 @@ if __name__ == "__main__":
             pass
     elif mode in ("tick", "now", "kindnow", "go", "swap", "done", "snooze", "beep", "countdown") and not (mode == "snooze" and sys.argv[2:]):
         mod(mode, sys.argv[2] if mode == "tick" and sys.argv[2:] else None)
-    elif mode in ("level", "every", "kind", "claudes", "snooze", "move", "check", "music"):
+    elif mode in ("level", "every", "kind", "claudes", "snooze", "move", "check", "music", "sounds"):
         choose(sys.argv[1:])
     elif mode == "focus":
         focus(sys.argv[2:])

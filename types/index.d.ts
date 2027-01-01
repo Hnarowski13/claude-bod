@@ -64,6 +64,8 @@ export type Tasks = {
 /** What `bod.py tick` and each button print: the view, and what just happened. */
 export type Reply = View & {
   now: number
+  /** Whether focus sessions may make any sound (`/bod sounds on`). */
+  sounds?: boolean
   /** After done: how many seconds the exercise took, when it was timed. */
   took?: number
   /** After beep: this session is the one that plays the sound. */
@@ -88,7 +90,7 @@ export type SessionWork = {
 }
 
 /** A setting `/bod config` shows a row for, as bod.py names it. */
-export type Setting = 'level' | 'move' | 'every' | 'kindness' | 'kind' | 'check' | 'music' | 'claudes' | 'snooze'
+export type Setting = 'level' | 'move' | 'every' | 'kindness' | 'kind' | 'check' | 'music' | 'sounds' | 'claudes' | 'snooze'
 
 /** The `/bod config` form while it's open: what's saved, what she's picked, what each may be. */
 export type Form = {
