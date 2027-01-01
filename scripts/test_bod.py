@@ -512,14 +512,14 @@ class Levels(unittest.TestCase):
 
     def test_done_counts_every_exercise_in_the_set(self):
         state = working(move=6)
-        bod.advance(state, NOW, NOT_OVER, {"level": "hard", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
+        bod.advance(state, NOW, NOT_OVER, {"level": "hard", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on", "music": "on", "focus": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         bod.press(state, "done", NOW)
         self.assertEqual(state["moves"], 3)
 
     def test_a_bad_settings_file_falls_back_to_the_defaults(self):
         with open(bod.SETTINGS_PATH, "w") as fh:
             fh.write('{"level": "extreme", "every": 7, "kind": 15}')
-        self.assertEqual(bod.load_settings(), {"level": "easy", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "easy", "move": "on", "every": 5, "kindness": "on", "kind": 15, "check": "on", "music": "on", "focus": "on", "sounds": "off", "claudes": 5, "snooze": 5})
 
 
 class CommandLine(unittest.TestCase):
@@ -578,18 +578,18 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(run("level", "gentle").stdout.strip(), "Your level is now gentle: one gentle movement per nudge.")
         self.assertEqual(run("level", "hard").stdout.strip(), "Your level is now hard: 3 exercises with more reps per nudge.")
         self.assertEqual(run("every", "15").stdout.strip(), "Your exercises are now every 15 minutes.")
-        self.assertEqual(bod.load_settings(), {"level": "hard", "move": "on", "every": 15, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "hard", "move": "on", "every": 15, "kindness": "on", "kind": 15, "check": "on", "music": "on", "focus": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         self.assertEqual(run("settings").stdout.strip(), "Claude Bod is on hard: 3 exercises with more reps every 15 minutes, something kind every 15, at most 5 Claudes open at once.")
         both = run("level", "medium", "every", "10")
         self.assertEqual(both.stdout.strip(), "Your level is now medium: 2 exercises per nudge. Your exercises are now every 10 minutes.")
-        self.assertEqual(bod.load_settings(), {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 15, "check": "on", "music": "on", "focus": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         short = run("level", "hard", "15")
         self.assertEqual(short.stdout.strip(), "Your level is now hard: 3 exercises with more reps per nudge. Your exercises are now every 15 minutes.")
-        self.assertEqual(bod.load_settings(), {"level": "hard", "move": "on", "every": 15, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "hard", "move": "on", "every": 15, "kindness": "on", "kind": 15, "check": "on", "music": "on", "focus": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         run("level", "medium", "every", "10")
         half_bad = run("level", "easy", "every", "7")
         self.assertEqual(half_bad.returncode, 1)
-        self.assertEqual(bod.load_settings(), {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 15, "check": "on", "music": "on", "sounds": "off", "claudes": 5, "snooze": 5})
+        self.assertEqual(bod.load_settings(), {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 15, "check": "on", "music": "on", "focus": "on", "sounds": "off", "claudes": 5, "snooze": 5})
         bad = run("every", "7")
         self.assertEqual(bad.returncode, 1)
         self.assertEqual(bad.stdout.strip(), "Pick one of: 5, 10, 15. It's 10 now.")
@@ -611,10 +611,10 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(run("snooze", "7").stdout.strip(), "Pick one of: 2, 5, 10, 15. It's 10 now.")
         self.assertEqual(json.loads(run("choices").stdout), {
             "settings": {"level": "medium", "move": "on", "every": 10, "kindness": "on", "kind": 30, "check": "on",
-                         "music": "on", "sounds": "off", "claudes": 3, "snooze": 10},
+                         "music": "on", "focus": "on", "sounds": "off", "claudes": 3, "snooze": 10},
             "choices": {"level": ["gentle", "chair", "taichi", "easy", "medium", "hard"], "move": ["on", "off"], "every": [5, 10, 15],
                         "kindness": ["on", "off"], "kind": [5, 10, 15, 30, 45], "check": ["on", "off"],
-                        "music": ["on", "off"], "sounds": ["on", "off"], "claudes": list(range(1, 11)), "snooze": [2, 5, 10, 15]},
+                        "music": ["on", "off"], "focus": ["on", "off"], "sounds": ["on", "off"], "claudes": list(range(1, 11)), "snooze": [2, 5, 10, 15]},
         })
         self.assertIn("- Level: medium (2 exercises per nudge) · /bod level gentle|chair|taichi|easy|medium|hard", lines)
         self.assertIn("- Exercise every 10 minutes of work · /bod move every 5|10|15 · /bod move off", lines)
@@ -771,6 +771,58 @@ class FocusSounds(unittest.TestCase):
         self.run_bod("tick")
         self.run_bod("sounds", "on")
         self.assertNotIn("sound", json.loads(self.run_bod("tick")))
+
+
+class FocusOff(unittest.TestCase):
+    """`/bod focus off`: no focus sessions at all."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "state.json")
+        self.env = {**os.environ, "BOD_STATE": self.path, "BOD_GH": "/nonexistent/gh",
+                    "BOD_SETTINGS": os.path.join(folder.name, "settings.json"),
+                    "BOD_HISTORY": os.path.join(folder.name, "history.jsonl")}
+
+    def run_bod(self, *args):
+        return subprocess.run([sys.executable, os.path.join(HERE, "bod.py"), *args],
+                              env=self.env, capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_prompts_go_through_with_nothing_shown_or_earned(self):
+        shown = bod.view(working(), NOW, {"focus": "off"})
+        self.assertIsNone(shown["locked"])
+        self.assertIsNone(shown["focus"])
+        self.assertIsNone(shown["tasks"])
+
+    def test_the_daily_cap_and_a_forced_break_still_hold(self):
+        over = bod.view(working(), NOW, {"focus": "off"}, worked=timedelta(hours=8, minutes=1))
+        self.assertIn("done for today", over["locked"])
+        state = working()
+        bod.go_out(state, NOW, ["30", "walk"])
+        away = bod.view(state, NOW, {"focus": "off"})
+        self.assertEqual(away["focus"]["phase"], "out")
+        self.assertIsNotNone(away["locked"])
+
+    def test_turning_it_off_ends_the_break_and_keeps_the_session_in_the_log(self):
+        now = datetime.now().astimezone()
+        with mock.patch.object(bod, "STATE_PATH", self.path):
+            bod.save_state(focusing(working(now), started=now - minutes(66)))
+        self.assertEqual(json.loads(self.run_bod("tick"))["locked"], "Focus session over.")
+        self.assertEqual(self.run_bod("focus", "off"), "Focus sessions are off: prompts go through without one.")
+        self.assertIsNone(json.loads(self.run_bod("tick"))["locked"])
+        with open(self.env["BOD_HISTORY"]) as fh:
+            self.assertEqual(json.loads(fh.read())["goal"], "fix the sorting bug")
+
+    def test_starting_or_earning_one_says_they_are_off(self):
+        self.run_bod("focus", "off")
+        for args in (["focus", "30", "x"], ["focus-check", "30", "x"], ["tasks"], ["did", "walk"]):
+            self.assertEqual(self.run_bod(*args), bod.FOCUS_OFF)
+        self.assertIn("- Focus sessions: off, so prompts go through without one · /bod focus on", self.run_bod("info"))
+
+    def test_back_on_prompts_need_one_again(self):
+        self.run_bod("focus", "off")
+        self.assertIn("Focus sessions are on", self.run_bod("focus", "on"))
+        self.assertIn("No focus session running", json.loads(self.run_bod("tick"))["locked"])
 
 
 class OffReminder(unittest.TestCase):

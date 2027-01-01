@@ -241,8 +241,8 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
 
     if (command === 'choices') {
       return ok(JSON.stringify({
-        settings: { level: 'easy', move: world.move, every: 5, kindness: 'on', kind: 15, check: 'on', music: 'on', sounds: world.hasSounds ? 'on' : 'off', claudes: 5, snooze: 5 },
-        choices: { level: ['gentle', 'easy', 'medium', 'hard'], move: ['on', 'off'], every: [5, 10, 15], kindness: ['on', 'off'], kind: [5, 10, 15, 30, 45], check: ['on', 'off'], music: ['on', 'off'], sounds: ['on', 'off'], claudes: Array.from({ length: 10 }, (_, i) => i + 1), snooze: [2, 5, 10, 15] },
+        settings: { level: 'easy', move: world.move, every: 5, kindness: 'on', kind: 15, check: 'on', music: 'on', focus: 'on', sounds: world.hasSounds ? 'on' : 'off', claudes: 5, snooze: 5 },
+        choices: { level: ['gentle', 'easy', 'medium', 'hard'], move: ['on', 'off'], every: [5, 10, 15], kindness: ['on', 'off'], kind: [5, 10, 15, 30, 45], check: ['on', 'off'], music: ['on', 'off'], focus: ['on', 'off'], sounds: ['on', 'off'], claudes: Array.from({ length: 10 }, (_, i) => i + 1), snooze: [2, 5, 10, 15] },
       }))
     }
 
@@ -342,6 +342,14 @@ const fakeBod = (on: On, clock: { now: () => number }, first: Omit<Nudge, 'start
       world.focus = world.focus && { ...world.focus, hushed: true }
 
       return ok('🤫 No music this session.\n')
+    }
+
+    if (command === 'focus' && e.argv[3] === 'off') {
+      world.commands.push('focus off')
+      world.focus = null
+      world.locked = null
+
+      return ok('Focus sessions are off.\n')
     }
 
     if (command === 'focus') {
@@ -1894,6 +1902,24 @@ test('/bod sounds off stops the music that is playing and the countdown', async 
   await clock.advance(30_000)
 
   expect(world.spoken).toHaveLength(spoken)
+})
+
+test('/bod focus off lets prompts through and asks nothing', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  const world = fakeBod(on, clock, null)
+  world.focus = { phase: 'break', ends: START + 600_000, goal: 'fix the sorting bug', line: '🎯 Focus session over.' }
+  world.locked = 'Focus session over.'
+  await $.session.start(SESSION)
+  await clock.advance(1_000)
+
+  expect((await $.command.run(BOD('focus off'))).text).toBe('Focus sessions are off.')
+  expect(world.asked).toEqual([])
+  expect((await $.prompt.submit(PROMPT)).drop).toBeUndefined()
+
+  await clock.advance(1_000)
+
+  expect(world.status ?? '').not.toContain('🎯')
+  expect(world.backgrounds.at(-1)).toBe('off')
 })
 
 test('with the sounds off, starting and earning a focus session is silent', async ($, on) => {

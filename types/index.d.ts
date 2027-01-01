@@ -90,7 +90,7 @@ export type SessionWork = {
 }
 
 /** A setting `/bod config` shows a row for, as bod.py names it. */
-export type Setting = 'level' | 'move' | 'every' | 'kindness' | 'kind' | 'check' | 'music' | 'sounds' | 'claudes' | 'snooze'
+export type Setting = 'level' | 'move' | 'every' | 'kindness' | 'kind' | 'check' | 'music' | 'focus' | 'sounds' | 'claudes' | 'snooze'
 
 /** The `/bod config` form while it's open: what's saved, what she's picked, what each may be. */
 export type Form = {
